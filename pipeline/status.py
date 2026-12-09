@@ -112,3 +112,10 @@ def items() -> list[tuple]:
             SELECT i.id, i.type, i.stage, i.state, i.rounds, coalesce(sum(r.cost_usd), 0), i.title, i.question
             FROM factory.items i LEFT JOIN factory.runs r ON r.item_id = i.id
             GROUP BY i.id ORDER BY i.created_at""").fetchall()
+
+
+def waiting_on_board() -> list[tuple[str, int, int | None]]:
+    """(item, issue, last /answer comment used) for waiting items that have a card."""
+    with connect() as c:
+        return c.execute("SELECT id, issue, answered_comment FROM factory.items "
+                         "WHERE state = 'waiting' AND issue IS NOT NULL").fetchall()

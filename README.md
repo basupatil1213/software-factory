@@ -28,6 +28,15 @@ Product Strategist (19) ──features in roadmap order──▶ Intake (15)
 
 Always on: App Knowledge (3), Company Knowledge, Factory Coach (5), the pipeline (code), the feedback loop.
 
+### When an item waits on you
+
+An item stops at "Waiting on you" with one question: Intake needs something, the Vision Reviewer or Security
+Reviewer said no, the agents could not agree in the round limit, or your checkout moved before the merge.
+Answer it and it carries on from where it stopped, with your answer as the owner's decision:
+
+- `factory answer factory.yaml <item> "<your answer>"`, or
+- a comment on its issue that starts with `/answer`, picked up by the next `factory sync`.
+
 ## Skills
 
 Each agent gets a few skills: short guides that teach method, such as test-first or a review checklist.

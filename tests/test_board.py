@@ -91,3 +91,38 @@ def test_a_failing_board_never_stops_the_work(tmp_path):
     cfg, repo = project(tmp_path)
     item = asyncio.run(stages.Pipeline(cfg, scripted(), DownBoard()).submit("add a health endpoint"))
     assert status.item(item)["state"] == "done"
+
+
+def test_sync_resumes_a_waiting_item_from_an_answer_comment(tmp_path, monkeypatch):
+    from pipeline import cli
+    from tests.test_stages import owner_aware
+
+    class AnsweringBoard(FakeBoard):
+        replies = []
+
+        def setup(self):
+            pass
+
+        def new_issues(self, known):
+            return []
+
+        def answers(self, issue):
+            return self.replies
+
+    cfg, repo = project(tmp_path)
+    board = AnsweringBoard()
+    run = owner_aware(quick="VERDICT: stop")
+    item = asyncio.run(stages.Pipeline(cfg, run, board).submit("add a health endpoint"))
+    assert status.item(item)["state"] == "waiting"
+    monkeypatch.setattr(cli, "make_board", lambda cfg: board)
+    real = stages.Pipeline
+    monkeypatch.setattr(stages, "Pipeline", lambda cfg, board=None: real(cfg, run, board))
+    cli.sync(cfg)                       # no answer yet: still waiting
+    assert status.item(item)["state"] == "waiting"
+    board.replies = [(5001, "Build it anyway.")]
+    cli.sync(cfg)
+    assert status.item(item)["state"] == "done"
+    board.replies = [(5001, "Build it anyway.")]
+    cli.sync(cfg)                       # the same comment is not used twice (the item is done anyway)
+    assert status.item(item)["answered_comment"] == 5001
+

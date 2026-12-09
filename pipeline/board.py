@@ -7,6 +7,7 @@ STAGE_FIELD = "Stage"
 COLUMNS = ["Intake", "Requirement", "Plan", "Build", "QA", "Waiting on you", "Done", "Failed"]
 LABEL = "factory"
 RATINGS = {"+1": 1, "-1": -1}
+ANSWER = "/answer"  # a comment starting with this resumes a waiting item
 
 
 def gh(*args: str) -> str:
@@ -46,6 +47,12 @@ class GitHubBoard:
     def reactions(self, comment_id: int) -> list[tuple[str, str]]:
         out = gh("api", f"repos/{self.repo}/issues/comments/{comment_id}/reactions")
         return [(r["content"], r["user"]["login"]) for r in json.loads(out)]
+
+    def answers(self, issue: int) -> list[tuple[int, str]]:
+        """Comments that start with /answer, oldest first: (comment id, the answer)."""
+        out = gh("api", f"repos/{self.repo}/issues/{issue}/comments", "--paginate")
+        return [(c["id"], c["body"].strip()[len(ANSWER):].strip()) for c in json.loads(out)
+                if c["body"].strip().startswith(ANSWER)]
 
     def new_issues(self, known: set[int]) -> list[dict]:
         out = gh("issue", "list", "--repo", self.repo, "--label", LABEL, "--state", "open",

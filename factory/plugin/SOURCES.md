@@ -19,6 +19,10 @@ Copied 2026-12-09. Vetted for hidden instructions and chat-only steps before add
 | user-stories | phuryn/pm-skills @ 9af7bfd0bc47, pm-execution/skills/user-stories | MIT | | requirement-analyst |
 | writing-plans | obra/superpowers @ 22f0b463e7a5, skills/writing-plans | MIT | | tech-lead |
 | architecture-decision-records | wshobson/agents @ 31c8c6b062bf, plugins/documentation-generation/skills/architecture-decision-records | MIT | | app-knowledge |
+| security-requirement-extraction | wshobson/agents @ 31c8c6b062bf, plugins/security-scanning/skills/security-requirement-extraction | MIT | references/details.md (Python templates) | security-reviewer |
+| gdpr-data-handling | wshobson/agents @ 31c8c6b062bf, plugins/hr-legal-compliance/skills/gdpr-data-handling | MIT | | security-reviewer |
+
+The factory's own skills (no third-party source): research-sources (market-research, security-reviewer).
 
 Considered and left out: to-tickets, write-spec, domain-modeling (their whole process is a chat with a person).
 

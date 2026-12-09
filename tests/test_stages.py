@@ -166,7 +166,7 @@ def test_vision_stop_waits_before_any_requirement(tmp_path):
 
 def test_research_runs_only_when_intake_asks(tmp_path):
     _, agents, _ = run_with(tmp_path, card=CARD + "\nRESEARCH: how do rivals do health checks?")
-    assert agents[:4] == ["intake", "vision-reviewer", "market-research", "requirement-analyst"]
+    assert agents[:5] == ["intake", "vision-reviewer", "market-research", "app-knowledge", "requirement-analyst"]
 
 
 @pytest.mark.parametrize("verdict", ["VERDICT: later", "VERDICT: no"])
@@ -198,3 +198,69 @@ def test_security_added_requirements_reach_build(tmp_path):
     asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
     for agent in ("tech-lead", "builder", "qa", "code-reviewer"):
         assert "security-reviewer-r1.md" in seen[agent], agent
+
+
+# Resuming a waiting item with the owner's answer.
+def owner_aware(**script):
+    """Scripted agents that change their mind once the owner has answered."""
+    base, answered = scripted(**script), scripted()
+
+    async def run(cfg, item, agent, prompt, **kw):
+        return await (answered if "Owner's answer" in prompt else base)(cfg, item, agent, prompt, **kw)
+    return run
+
+
+def test_resume_after_vision_stop_runs_to_merge(tmp_path):
+    cfg, repo = project(tmp_path)
+    pipe = stages.Pipeline(cfg, owner_aware(quick="VERDICT: stop"))
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    assert item_row(item)[3] == "waiting"
+    asyncio.run(pipe.resume(item, "Build it anyway; I am changing the vision."))
+    assert item_row(item)[3] == "done" and merged(repo)
+
+
+def test_resume_build_keeps_worktree_and_counts_rounds_on(tmp_path):
+    cfg, repo = project(tmp_path)
+    fixed = {}
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "builder" and "Owner's answer" in prompt:
+            fixed["yes"] = True
+        if agent == "code-reviewer" and not fixed:
+            return {"status": "ok", "text": "VERDICT: changes\n1. app.py:1 wrong"}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    pipe = stages.Pipeline(cfg, run)
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    assert item_row(item)[3:5] == ("waiting", 3)
+    asyncio.run(pipe.resume(item, "Ignore the naming finding; ship it."))
+    assert item_row(item)[3:5] == ("done", 4) and merged(repo)
+    with status.connect() as c:  # intake and the requirement did not run again
+        q = "SELECT count(*) FROM factory.handoffs WHERE item_id=%s AND from_agent=%s"
+        assert c.execute(q, (item, "intake")).fetchone()[0] == 1
+        assert c.execute(q, (item, "requirement-analyst")).fetchone()[0] == 1
+
+
+def test_resume_after_merge_wait_only_merges(tmp_path):
+    cfg, repo = project(tmp_path)
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "code-reviewer":
+            (repo / "app.py").write_text("x = 99\n")  # you edit your checkout meanwhile
+        return await scripted()(cfg_, item, agent, prompt, **kw)
+
+    pipe = stages.Pipeline(cfg, run)
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    assert item_row(item)[3] == "waiting"
+    subprocess.run(["git", "-C", str(repo), "checkout", "-q", "app.py"], check=True)
+    asyncio.run(pipe.resume(item, "Clean now, merge."))
+    assert item_row(item)[3:5] == ("done", 1) and merged(repo)
+
+
+def test_only_a_waiting_item_resumes(tmp_path):
+    cfg, _ = project(tmp_path)
+    pipe = stages.Pipeline(cfg, scripted())
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    with pytest.raises(ValueError, match="done"):
+        asyncio.run(pipe.resume(item, "again"))

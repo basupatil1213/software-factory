@@ -23,6 +23,16 @@ def sync(cfg) -> int:
             return 0
         board.setup()
         pipe = stages.Pipeline(cfg, board=board)
+        for item, issue, used in status.waiting_on_board():
+            fresh = [(cid, text) for cid, text in board.answers(issue) if cid > (used or 0) and text]
+            if fresh:
+                cid, text = fresh[-1]
+                status.update_item(item, answered_comment=cid)
+                print(f"run  {item}: your /answer on issue #{issue}")
+                try:
+                    asyncio.run(pipe.resume(item, text))
+                except Exception as e:
+                    print(f"err  {item}: {type(e).__name__}: {e}")
         for issue in board.new_issues(status.known_issues()):
             print(f"run  issue #{issue['number']}: {issue['title']}")
             try:
@@ -113,6 +123,10 @@ def main() -> None:
         s = sub.add_parser(name, help=help_)
         s.add_argument("config")
         s.add_argument("text")
+    s = sub.add_parser("answer", help="answer a waiting item; it carries on from where it stopped")
+    s.add_argument("config")
+    s.add_argument("item")
+    s.add_argument("text")
     a = p.parse_args()
     if a.cmd == "check":
         sys.exit(check(a.config))
@@ -127,6 +141,9 @@ def main() -> None:
         sys.exit(show(cfg))
     if a.cmd == "skills":
         sys.exit(skills(cfg))
+    if a.cmd == "answer":
+        asyncio.run(stages.Pipeline(cfg, board=make_board(cfg)).resume(a.item, a.text))
+        sys.exit(show(cfg))
     if a.cmd == "sync":
         sys.exit(sync(cfg))
     if a.cmd == "submit":

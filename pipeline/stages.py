@@ -2,6 +2,7 @@
 Intake > Requirement > Plan > Build <> Review > QA (local) > merge.
 Agents only think; the pipeline owns git, the test gate, merges and the status table."""
 import fcntl
+import json
 import re
 import shlex
 import subprocess
@@ -98,8 +99,41 @@ class Pipeline:
                 status.update_item(item, issue=issue)
                 self._say(item, f"Factory item `{item}` started.")
                 self._board(item, "stage", "Intake")
+        self._save(item, request=request)
+        await self._run(item, self._feature(item, request))
+        return item
+
+    async def resume(self, item: str, answer: str) -> None:
+        """Carry on a waiting item with your answer, from where it stopped."""
+        row = status.item(item)
+        if row["state"] != "waiting":
+            raise ValueError(f"{item} is {row['state']}, not waiting")
+        if row.get("issue"):
+            self.issues[item] = row["issue"]
+        st = self._load(item)
+        note = f"Owner's answer to \"{row['question']}\": {answer}"
+        status.update_item(item, state="running", question=None)
+        self._say(item, f"Resumed with your answer: {answer}")
+        if st.get("phase") == "merge":
+            work = self._finish(item)
+        elif st.get("phase") == "build":
+            work = self._build(item, st["title"], st["repo"], st["req_docs"], guidance=note)
+        else:
+            work = self._feature(item, f"{st['request']}\n\n{note}")
+        await self._run(item, work)
+
+    def _save(self, item: str, **fields) -> None:
+        """Where the item is, so it can resume: work/<item>/state.json."""
+        p = self.cfg.root / "work" / item / "state.json"
+        p.write_text(json.dumps(self._load(item) | fields, indent=1))
+
+    def _load(self, item: str) -> dict:
+        p = self.cfg.root / "work" / item / "state.json"
+        return json.loads(p.read_text()) if p.exists() else {}
+
+    async def _run(self, item: str, work) -> None:
         try:
-            await self._feature(item, request)
+            await work
             self._stage(item, "Done", state="done")
             self._say(item, "Merged. Done.")
         except Waiting as w:
@@ -113,7 +147,6 @@ class Pipeline:
             if item in self.worktrees:  # keep the branch for a look; drop the checkout
                 repo, wt = self.worktrees.pop(item)
                 subprocess.run([*SAFE_GIT, "-C", str(repo), "worktree", "remove", "--force", str(wt)], capture_output=True)
-        return item
 
     async def _feature(self, item: str, request: str) -> None:
         card = await self.step(item, "intake", f"Request:\n{request}\n\nThis project's Company Knowledge: "
@@ -140,6 +173,7 @@ class Pipeline:
             await self.step(item, "market-research", f"{ctx}\nRequest:\n{request}\n\nQuestions:\n{questions}",
                             "requirement-analyst")
             notes += f"\nResearch brief: {work / 'market-research.md'}"
+            await self._record(item, "-research", f"Research brief for '{title}': {work / 'market-research.md'}")
         docs, findings = "", ""
         for n in range(1, self.cfg.max_rounds + 1):
             r = f"-r{n}"
@@ -150,14 +184,15 @@ class Pipeline:
                 raise Waiting("Requirement: " + req.split("BLOCKED:", 1)[1].strip().splitlines()[0])
             docs = f"Requirement: {work / f'requirement-analyst{r}.md'}"
             if self._on("security-reviewer"):
-                sec = await self.step(item, "security-reviewer", f"{docs}\n{ctx}", "vision-reviewer", r)
+                sec = await self.step(item, "security-reviewer", f"{docs}\n{ctx}\n\nRequest:\n{request}", "vision-reviewer", r)
                 if verdict(sec) == "blocked":
                     raise Waiting(f"Security reviewer blocked this requirement. Why: work/{item}/security-reviewer{r}.md")
                 if verdict(sec) == "added":
                     docs += f"\nSecurity requirements (must also be met): {work / f'security-reviewer{r}.md'}"
             if not self._on("vision-reviewer"):
                 break
-            full = await self.step(item, "vision-reviewer", f"Full review.\n{docs}\n{ctx}", "tech-lead", r)
+            full = await self.step(item, "vision-reviewer", f"Full review.\n{docs}\n{ctx}\n\nRequest:\n{request}",
+                                   "tech-lead", r)
             v = verdict(full)
             if v == "fits":
                 break
@@ -180,19 +215,27 @@ class Pipeline:
     def _on(self, agent: str) -> bool:
         return self.cfg.agents[agent].on
 
-    async def _build(self, item: str, title: str, repo: dict, req_docs: str) -> None:
+    async def _build(self, item: str, title: str, repo: dict, req_docs: str, guidance: str = "") -> None:
         cfg, work = self.cfg, self.cfg.root / "work" / item
         path, test = cfg.root / repo["path"], repo["test"]
-        base, branch, wt = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip(), f"factory/{item}", work / "worktree"
-        git(path, "worktree", "add", "-q", "-b", branch, str(wt))
+        wt, st = work / "worktree", self._load(item)
+        if st.get("phase") != "build":  # first time; a resumed build keeps its worktree, branch and rounds
+            base, branch = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip(), f"factory/{item}"
+            git(path, "worktree", "add", "-q", "-b", branch, str(wt))
+            # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
+            gitdir = (wt / ".git").read_text().split("gitdir:", 1)[1].strip()
+            self._save(item, phase="build", title=title, repo=repo, req_docs=req_docs,
+                       base=base, branch=branch, gitdir=gitdir)
+            st = self._load(item)
         self.worktrees[item] = (path, wt)
-        # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
-        wgit = ["--git-dir=" + (wt / ".git").read_text().split("gitdir:", 1)[1].strip(), f"--work-tree={wt}"]
+        base, wgit = st["base"], [f"--git-dir={st['gitdir']}", f"--work-tree={wt}"]
         docs = f"{req_docs}\nPlan: {work / 'tech-lead.md'}"
         cache = sandbox.cache_dir(item)
-        findings, rounds, last = "", 0, ""
+        findings, last = guidance, ""
+        rounds = status.item(item)["rounds"]
+        cap = rounds + cfg.max_rounds
         while True:
-            if rounds >= cfg.max_rounds:
+            if rounds >= cap:
                 raise Waiting(f"No agreement after {rounds} rounds. Last findings: {work.name}/{last}. "
                               "Options: give guidance, simplify the requirement, or stop.")
             rounds += 1
@@ -226,15 +269,25 @@ class Pipeline:
                 break
             last = f"gate{r}.log"
             findings = f"Test command exit {gate.returncode}:\n{(gate.stdout + gate.stderr)[-3000:]}"
-        self._merge(item, path, base, branch, title)
+        self._save(item, phase="merge", diff=str(work / f"diff{r}.patch"))
+        await self._finish(item)
+
+    async def _finish(self, item: str) -> None:
+        st, work = self._load(item), self.cfg.root / "work" / item
+        path, wt = self.cfg.root / st["repo"]["path"], work / "worktree"
+        self._merge(item, path, st["base"], st["branch"], st["title"])
         git(path, "worktree", "remove", "--force", str(wt))
         self.worktrees.pop(item, None)
         status.handoff(item, "pipeline", "done", "merged", None)
-        try:  # keep App Knowledge current; the merge stands even if this fails
-            await self.step(item, "app-knowledge", f"Job: Record\nMerged into {repo['name']} ({path}): {title}\n"
-                            f"Change: {work / f'diff{r}.patch'}\n{req_docs}", "done", worktree=cfg.root)
+        await self._record(item, "-merge", f"Merged into {st['repo']['name']} ({path}): {st['title']}\n"
+                           f"Change: {st['diff']}\n{st['req_docs']}")
+
+    async def _record(self, item: str, suffix: str, what: str) -> None:
+        """App Knowledge's Record job. Best effort: the work it records stands even if this fails."""
+        try:
+            await self.step(item, "app-knowledge", f"Job: Record\n{what}", "done", suffix, worktree=self.cfg.root)
         except Exception as e:
-            print(f"warn App Knowledge did not record {item}: {e}")
+            print(f"warn App Knowledge did not record {item}{suffix}: {e}")
 
     @staticmethod
     def _merge(item: str, path: Path, base: str, branch: str, title: str) -> None:
@@ -245,7 +298,7 @@ class Pipeline:
             now = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip()
             if now != base or git(path, "status", "--porcelain", "--untracked-files=no"):
                 raise Waiting(f"Ready to merge {branch}, but {path} is on {now} or has uncommitted changes. "
-                              f"Switch it to {base} with a clean tree, then merge {branch} yourself.")
+                              f"Switch it to {base} with a clean tree, then answer to merge.")
             try:
                 git(path, "merge", "--no-ff", "-q", branch, "-m", f"Merge {item}: {title}")
             except subprocess.CalledProcessError as e:
