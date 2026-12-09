@@ -17,12 +17,19 @@ def sync(cfg) -> int:
     if not board:
         print("err  no front_door board in the config")
         return 1
-    board.setup()
-    pipe = stages.Pipeline(cfg, board=board)
-    for issue in board.new_issues(status.known_issues()):
-        print(f"run  issue #{issue['number']}: {issue['title']}")
-        asyncio.run(pipe.submit(f"{issue['title']}\n\n{issue['body']}".strip(), issue=issue["number"]))
-    print(f"ok   {gh_board.sync_ratings(board, status)} new ratings")
+    with status.sync_lock() as mine:
+        if not mine:
+            print("ok   another sync is running")
+            return 0
+        board.setup()
+        pipe = stages.Pipeline(cfg, board=board)
+        for issue in board.new_issues(status.known_issues()):
+            print(f"run  issue #{issue['number']}: {issue['title']}")
+            try:
+                asyncio.run(pipe.submit(f"{issue['title']}\n\n{issue['body']}".strip(), issue=issue["number"]))
+            except Exception as e:  # one bad issue must not stop the rest
+                print(f"err  issue #{issue['number']}: {type(e).__name__}: {e}")
+        print(f"ok   {gh_board.sync_ratings(board, status)} new ratings")
     return 0
 
 

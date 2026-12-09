@@ -59,6 +59,7 @@ class GitHubBoard:
 def handoff_comment(from_agent: str, to_agent: str, verdict: str | None, doc_path: str, doc: str) -> str:
     head = f"**{from_agent} → {to_agent}**" + (f" · `{verdict}`" if verdict else "")
     text = doc if len(doc) < 6000 else doc[:6000] + "\n\n… (cut; full document in " + doc_path + ")"
+    text = text.replace("@", "@\u200b")  # agent text must not notify people on GitHub
     return (f"{head}\n\n<details><summary>{doc_path}</summary>\n\n{text}\n\n</details>\n\n"
             "React 👍 or 👎 to rate this handoff.")
 

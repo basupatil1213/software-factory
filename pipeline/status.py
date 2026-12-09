@@ -1,5 +1,6 @@
 """The factory's status tables in Postgres (schema `factory`)."""
 import os
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -44,10 +45,23 @@ def init_knowledge(url: str, home: Path) -> str:
     return "created"
 
 
-def create_item(item_id: str, type_: str, title: str, stage: str) -> None:
+def create_item(item_id: str, type_: str, title: str, stage: str, issue: int | None = None) -> bool:
+    """False if another item already has this issue (two syncs at once)."""
     with connect() as c:
-        c.execute("INSERT INTO factory.items (id, type, title, stage) VALUES (%s, %s, %s, %s)",
-                  (item_id, type_, title, stage))
+        return c.execute("INSERT INTO factory.items (id, type, title, stage, issue) VALUES (%s, %s, %s, %s, %s) "
+                         "ON CONFLICT DO NOTHING", (item_id, type_, title, stage, issue)).rowcount == 1
+
+
+@contextmanager
+def sync_lock():
+    """Yields False when another `factory sync` holds the lock."""
+    with connect() as c:
+        got = c.execute("SELECT pg_try_advisory_lock(hashtext('factory.sync'))").fetchone()[0]
+        try:
+            yield got
+        finally:
+            if got:
+                c.execute("SELECT pg_advisory_unlock(hashtext('factory.sync'))")
 
 
 def update_item(item_id: str, **fields) -> None:

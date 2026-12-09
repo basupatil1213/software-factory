@@ -38,7 +38,7 @@ def test_card_follows_stages_and_every_handoff_is_posted(tmp_path):
     handoffs = [b for b in board.comments.values() if b.startswith("**")]
     assert [h.split("**")[1] for h in handoffs] == [
         "intake → requirement-analyst", "requirement-analyst → tech-lead", "tech-lead → builder",
-        "builder → code-reviewer", "code-reviewer → qa", "qa → pipeline"]
+        "builder → qa", "qa → code-reviewer", "code-reviewer → pipeline"]
     assert all("React 👍 or 👎" in h for h in handoffs)
 
 
@@ -64,3 +64,14 @@ def test_thumbs_down_lands_in_feedback_once(tmp_path):
     with status.connect() as c:
         assert c.execute("SELECT rating, signal FROM factory.feedback WHERE handoff_id=%s", (hid,)).fetchall() == \
             [(-1, "reaction:me:-1")]
+
+
+def test_second_submit_for_the_same_issue_is_skipped(tmp_path):
+    cfg, _ = project(tmp_path)
+    pipe = stages.Pipeline(cfg, scripted(), FakeBoard())
+    assert asyncio.run(pipe.submit("add a health endpoint", issue=7))
+    assert asyncio.run(pipe.submit("add a health endpoint", issue=7)) is None
+
+
+def test_agent_text_cannot_mention_people():
+    assert "@​someone" in gh_board.handoff_comment("qa", "pipeline", None, "x.md", "ping @someone")
