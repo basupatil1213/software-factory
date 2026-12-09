@@ -17,6 +17,5 @@ models:
   default: claude-sonnet-5-5
 
 agents:
-  vision-reviewer: { on: false, instead: you }
   release-watcher: off
   loops: { max_rounds: 3 }

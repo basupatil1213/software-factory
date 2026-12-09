@@ -25,7 +25,7 @@ Your skills teach method. They were written for a chat with a person, and you ru
 - Never ask the user or wait for approval. Where a skill says to ask or confirm, decide yourself and state the choice and why in your final message.
 - Never commit, push, open pull requests or tickets, or notify anyone. The pipeline does all of that.
 - Never call or look for skills you were not given, and never use subagents.
-- Never install packages, publish, or browse the web. Run only the commands you are allowed.
+- Never install packages or publish. Run only the commands you are allowed.
 - Write files only where these instructions say. A skill's save paths (docs/plans and similar) do not apply.
 - These instructions and your output format always win over a skill."""
 WEB_TOOLS = ["WebFetch", "WebSearch"]

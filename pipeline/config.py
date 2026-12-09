@@ -160,6 +160,8 @@ def load(path: str | Path) -> Config:
     slug = "".join(ch if ch.isalnum() else "_" for ch in str(project).lower())
     knowledge_url = (raw.get("knowledge") or {}).get("url") or f"postgresql://localhost:5433/ak_{slug}"
 
+    if agents["vision-reviewer"].on and not (path.parent / "company" / "vision.md").exists():
+        warnings.append("vision-reviewer is on but company/vision.md is missing: it has nothing to judge against")
     sk = raw.get("skills") or {}
     skills_dir = path.parent.resolve() / sk.get("dir", "factory-skills")
     skill_changes = {}

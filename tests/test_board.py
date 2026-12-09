@@ -37,7 +37,9 @@ def test_card_follows_stages_and_every_handoff_is_posted(tmp_path):
     assert status.item(item)["issue"] == 7
     handoffs = [b for b in board.comments.values() if b.startswith("**")]
     assert [h.split("**")[1] for h in handoffs] == [
-        "intake → requirement-analyst", "requirement-analyst → tech-lead", "tech-lead → builder",
+        "intake → requirement-analyst", "vision-reviewer → requirement-analyst",
+        "requirement-analyst → security-reviewer", "security-reviewer → vision-reviewer",
+        "vision-reviewer → tech-lead", "tech-lead → builder",
         "builder → qa", "qa → code-reviewer", "code-reviewer → pipeline"]
     assert all("React 👍 or 👎" in h for h in handoffs)
 

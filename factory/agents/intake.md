@@ -16,5 +16,6 @@ TITLE: <at most 8 words>
 PRIORITY: <1 highest to 5 lowest; 3 unless the request says otherwise>
 DUPLICATE: <none, or the knowledge page that already covers it>
 MISSING: <none, or the one thing you must ask before work can start>
+RESEARCH: <none, or up to three questions only outside facts can answer: competitors, user opinion, rules, libraries or vendors>
 
 Then at most three lines saying why.

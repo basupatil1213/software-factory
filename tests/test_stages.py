@@ -23,11 +23,14 @@ def project(tmp_path, gate="true"):
     return config.load(tmp_path / "factory.yaml"), repo
 
 
-def scripted(review="VERDICT: approve", qa="VERDICT: pass"):
+def scripted(review="VERDICT: approve", qa="VERDICT: pass", quick="VERDICT: go", vision="VERDICT: fits",
+             security="VERDICT: clear", card=CARD):
     async def run(cfg, item, agent, prompt, worktree=None, **kw):
         if agent == "builder":
             (worktree / "app.py").write_text((worktree / "app.py").read_text() + "y = 2\n")
-        text = {"intake": CARD, "requirement-analyst": "# Health\n1. GET /health returns 200",
+        text = {"intake": card, "requirement-analyst": "# Health\n1. GET /health returns 200",
+                "vision-reviewer": quick if prompt.startswith("Quick check") else vision,
+                "security-reviewer": security, "market-research": "# Research: health checks",
                 "tech-lead": "# Plan", "builder": "done", "code-reviewer": review, "qa": qa}[agent]
         return {"status": "ok", "text": text}
     return run
@@ -50,8 +53,8 @@ def test_happy_path_merges(tmp_path):
     with status.connect() as c:
         hops = c.execute("SELECT from_agent, to_agent FROM factory.handoffs WHERE item_id=%s ORDER BY id",
                          (item,)).fetchall()
-    assert [h[0] for h in hops] == ["intake", "requirement-analyst", "tech-lead", "builder",
-                                    "qa", "code-reviewer", "pipeline"]
+    assert [h[0] for h in hops] == ["intake", "vision-reviewer", "requirement-analyst", "security-reviewer",
+                                    "vision-reviewer", "tech-lead", "builder", "qa", "code-reviewer", "pipeline"]
 
 
 def test_reviewer_that_always_rejects_stops_at_round_3(tmp_path):
@@ -141,3 +144,55 @@ def test_unexpected_error_marks_failed_and_removes_the_worktree(tmp_path):
     item = asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
     assert item_row(item)[3] == "failed"
     assert not (cfg.root / "work" / item / "worktree").exists()
+
+
+# Step 4.2: vision, research and security around the requirement.
+def run_with(tmp_path, **script):
+    cfg, repo = project(tmp_path)
+    item = asyncio.run(stages.Pipeline(cfg, scripted(**script)).submit("add a health endpoint"))
+    with status.connect() as c:
+        agents = [h[0] for h in c.execute("SELECT from_agent FROM factory.handoffs WHERE item_id=%s ORDER BY id",
+                                          (item,)).fetchall()]
+    return item_row(item), agents, merged(repo)
+
+
+def test_vision_stop_waits_before_any_requirement(tmp_path):
+    row, agents, done = run_with(tmp_path, quick="VERDICT: stop")
+    assert row[3] == "waiting" and "stop" in row[7] and not done
+    assert "requirement-analyst" not in agents
+
+
+def test_research_runs_only_when_intake_asks(tmp_path):
+    _, agents, _ = run_with(tmp_path, card=CARD + "\nRESEARCH: how do rivals do health checks?")
+    assert agents[:4] == ["intake", "vision-reviewer", "market-research", "requirement-analyst"]
+
+
+@pytest.mark.parametrize("verdict", ["VERDICT: later", "VERDICT: no"])
+def test_vision_later_or_no_waits(tmp_path, verdict):
+    row, agents, done = run_with(tmp_path, vision=verdict)
+    assert row[3] == "waiting" and not done and "tech-lead" not in agents
+
+
+def test_vision_trim_loops_then_waits_after_max_rounds(tmp_path):
+    row, agents, done = run_with(tmp_path, vision="VERDICT: trim\nCut the dashboard.")
+    assert row[3] == "waiting" and "after 3 rounds" in row[7] and not done
+    assert agents.count("requirement-analyst") == 3
+
+
+def test_security_blocked_waits(tmp_path):
+    row, _, done = run_with(tmp_path, security="VERDICT: blocked\nStores raw passwords.")
+    assert row[3] == "waiting" and "Security" in row[7] and not done
+
+
+def test_security_added_requirements_reach_build(tmp_path):
+    cfg, repo = project(tmp_path)
+    seen = {}
+    base = scripted(security="VERDICT: added\n## Requirements added\n1. Given ... then no PII in logs")
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        seen[agent] = prompt
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    for agent in ("tech-lead", "builder", "qa", "code-reviewer"):
+        assert "security-reviewer-r1.md" in seen[agent], agent

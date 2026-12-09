@@ -115,21 +115,61 @@ class Pipeline:
         if kind not in BUILDABLE:
             raise Waiting(f"Intake sorted this as {kind or 'unclear'}; only feature and change run in this version.")
 
+        work, company = self.cfg.root / "work" / item, self.cfg.root / "company"
+        ctx = f"Company Knowledge: {company} (vision doc: {company / 'vision.md'})"
         self._stage(item, "Requirement")
-        req = await self.step(item, "requirement-analyst", f"Intake card:\n{card}\n\nRequest:\n{request}", "tech-lead")
-        if "BLOCKED:" in req:
-            raise Waiting("Requirement: " + req.split("BLOCKED:", 1)[1].strip().splitlines()[0])
+        notes = ""
+        if self._on("vision-reviewer"):
+            quick = await self.step(item, "vision-reviewer", f"Quick check.\n{ctx}\n\nRequest:\n{request}",
+                                    "requirement-analyst", "-quick")
+            if verdict(quick) == "stop":
+                raise Waiting(f"Vision quick check says stop. Reasons: work/{item}/vision-reviewer-quick.md")
+            notes += f"\nVision quick check ({verdict(quick) or 'no verdict'}): {work / 'vision-reviewer-quick.md'}"
+        if (questions := field(card, "RESEARCH")) and questions.lower() != "none" and self._on("market-research"):
+            await self.step(item, "market-research", f"{ctx}\nRequest:\n{request}\n\nQuestions:\n{questions}",
+                            "requirement-analyst")
+            notes += f"\nResearch brief: {work / 'market-research.md'}"
+        docs, findings = "", ""
+        for n in range(1, self.cfg.max_rounds + 1):
+            r = f"-r{n}"
+            req = await self.step(item, "requirement-analyst", f"Intake card:\n{card}\n\nRequest:\n{request}\n{ctx}{notes}" +
+                                  (f"\n\nRevise {docs.splitlines()[0]} for these findings:\n{findings}" if findings else ""),
+                                  "security-reviewer", r)
+            if "BLOCKED:" in req:
+                raise Waiting("Requirement: " + req.split("BLOCKED:", 1)[1].strip().splitlines()[0])
+            docs = f"Requirement: {work / f'requirement-analyst{r}.md'}"
+            if self._on("security-reviewer"):
+                sec = await self.step(item, "security-reviewer", f"{docs}\n{ctx}", "vision-reviewer", r)
+                if verdict(sec) == "blocked":
+                    raise Waiting(f"Security reviewer blocked this requirement. Why: work/{item}/security-reviewer{r}.md")
+                if verdict(sec) == "added":
+                    docs += f"\nSecurity requirements (must also be met): {work / f'security-reviewer{r}.md'}"
+            if not self._on("vision-reviewer"):
+                break
+            full = await self.step(item, "vision-reviewer", f"Full review.\n{docs}\n{ctx}", "tech-lead", r)
+            v = verdict(full)
+            if v == "fits":
+                break
+            if v != "trim":
+                raise Waiting(f"Vision review: {v or 'no verdict'}. Why: work/{item}/vision-reviewer{r}.md")
+            findings = full
+        else:
+            raise Waiting(f"No agreement on the requirement after {self.cfg.max_rounds} rounds. "
+                          f"Last vision review: work/{item}/vision-reviewer-r{self.cfg.max_rounds}.md")
 
         self._stage(item, "Plan")
         repos = "\n".join(f"- {r['name']} ({r['stack']}) at {self.cfg.root / r['path']}" for r in self.cfg.repos)
-        plan = await self.step(item, "tech-lead", f"Requirement:\n{req}\n\nRepos:\n{repos}", "builder")
+        plan = await self.step(item, "tech-lead", f"{docs}\n\nRepos:\n{repos}", "builder")
         name = field(plan, "REPO") if len(self.cfg.repos) > 1 else self.cfg.repos[0]["name"]
         repo = next((r for r in self.cfg.repos if r["name"] == name), None)
         if not repo:
             raise Waiting(f"Plan names repo {name!r}, which is not in the config.")
-        await self._build(item, title, repo)
+        await self._build(item, title, repo, docs)
 
-    async def _build(self, item: str, title: str, repo: dict) -> None:
+    def _on(self, agent: str) -> bool:
+        return self.cfg.agents[agent].on
+
+    async def _build(self, item: str, title: str, repo: dict, req_docs: str) -> None:
         cfg, work = self.cfg, self.cfg.root / "work" / item
         path, test = cfg.root / repo["path"], repo["test"]
         base, branch, wt = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip(), f"factory/{item}", work / "worktree"
@@ -137,7 +177,7 @@ class Pipeline:
         self.worktrees[item] = (path, wt)
         # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
         wgit = ["--git-dir=" + (wt / ".git").read_text().split("gitdir:", 1)[1].strip(), f"--work-tree={wt}"]
-        docs = f"Requirement: {work / 'requirement-analyst.md'}\nPlan: {work / 'tech-lead.md'}"
+        docs = f"{req_docs}\nPlan: {work / 'tech-lead.md'}"
         cache = sandbox.cache_dir(item)
         findings, rounds, last = "", 0, ""
         while True:
@@ -154,7 +194,7 @@ class Pipeline:
             self._commit(path, wgit, f"{item}: {title} (round {rounds})")
             # QA before review, so the reviewer also reads QA's tests: a test can rig the gate.
             self._stage(item, "QA")
-            qa = await self.step(item, "qa", f"Requirement: {work / 'requirement-analyst.md'}\n"
+            qa = await self.step(item, "qa", f"{req_docs}\n"
                                  f"Stage: {cfg.qa_stages[0]}\nTest command: {test}",
                                  "code-reviewer", r, worktree=wt, bash_extra=[test])
             self._commit(path, wgit, f"{item}: QA tests (round {rounds})")
