@@ -264,3 +264,12 @@ def test_only_a_waiting_item_resumes(tmp_path):
     item = asyncio.run(pipe.submit("add a health endpoint"))
     with pytest.raises(ValueError, match="done"):
         asyncio.run(pipe.resume(item, "again"))
+
+
+def test_resume_without_saved_state_uses_the_title(tmp_path):
+    cfg, repo = project(tmp_path)
+    pipe = stages.Pipeline(cfg, owner_aware(quick="VERDICT: stop"))
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    (cfg.root / "work" / item / "state.json").unlink()  # an item from before state.json
+    asyncio.run(pipe.resume(item, "Build it anyway."))
+    assert item_row(item)[3] == "done" and merged(repo)

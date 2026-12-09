@@ -112,14 +112,14 @@ class Pipeline:
             self.issues[item] = row["issue"]
         st = self._load(item)
         note = f"Owner's answer to \"{row['question']}\": {answer}"
-        status.update_item(item, state="running", question=None)
-        self._say(item, f"Resumed with your answer: {answer}")
         if st.get("phase") == "merge":
             work = self._finish(item)
         elif st.get("phase") == "build":
             work = self._build(item, st["title"], st["repo"], st["req_docs"], guidance=note)
-        else:
-            work = self._feature(item, f"{st['request']}\n\n{note}")
+        else:  # items from before state.json have only their title
+            work = self._feature(item, f"{st.get('request') or row['title']}\n\n{note}")
+        status.update_item(item, state="running", question=None)
+        self._say(item, f"Resumed with your answer: {answer}")
         await self._run(item, work)
 
     def _save(self, item: str, **fields) -> None:
