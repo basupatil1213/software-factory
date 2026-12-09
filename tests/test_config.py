@@ -23,6 +23,9 @@ def write(tmp_path, extra=""):
     ("agents:\n  product-designer: off\n", "design-reviewer: on while product-designer is off"),
     ("agents:\n  vison-reviewer: off\n", "unknown agent"),
     ("models:\n  default: gpt-5\n", "unknown model"),
+    ("front_door:\n  board: github\n  repo: x\n  project: 1\n", "owner/name"),
+    ("front_door:\n  board: github\n  repo: a/b\n", "project number"),
+    ("front_door:\n  board: jira\n", "not supported yet"),
 ])
 def test_rejects(tmp_path, extra, error):
     with pytest.raises(config.ConfigError, match=error):

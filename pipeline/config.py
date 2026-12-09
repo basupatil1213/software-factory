@@ -69,6 +69,7 @@ class Config:
     root: Path
     per_run_budget: dict = field(default_factory=dict)
     knowledge_url: str = ""
+    front_door: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -153,10 +154,19 @@ def load(path: str | Path) -> Config:
     slug = "".join(ch if ch.isalnum() else "_" for ch in str(project).lower())
     knowledge_url = (raw.get("knowledge") or {}).get("url") or f"postgresql://localhost:5433/ak_{slug}"
 
+    front_door = raw.get("front_door") or {}
+    if front_door.get("board") == "github":
+        if "/" not in str(front_door.get("repo", "")):
+            errors.append("front_door.repo: owner/name of the repo that holds the issues")
+        if not isinstance(front_door.get("project"), int):
+            errors.append("front_door.project: the GitHub project number")
+    elif front_door.get("board"):
+        errors.append(f"front_door.board: {front_door['board']} is not supported yet; use github")
+
     if errors:
         raise ConfigError("\n".join(errors))
     return Config(project, repos, agents, models, qa_stages, max_rounds,
-                  int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, warnings)
+                  int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door, warnings)
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:

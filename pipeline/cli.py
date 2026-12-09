@@ -3,7 +3,27 @@ import asyncio
 import sys
 from datetime import datetime
 
+from pipeline import board as gh_board
 from pipeline import config, runner, stages, status
+
+
+def make_board(cfg):
+    fd = cfg.front_door
+    return gh_board.GitHubBoard(fd["repo"], fd["project"]) if fd.get("board") == "github" else None
+
+
+def sync(cfg) -> int:
+    board = make_board(cfg)
+    if not board:
+        print("err  no front_door board in the config")
+        return 1
+    board.setup()
+    pipe = stages.Pipeline(cfg, board=board)
+    for issue in board.new_issues(status.known_issues()):
+        print(f"run  issue #{issue['number']}: {issue['title']}")
+        asyncio.run(pipe.submit(f"{issue['title']}\n\n{issue['body']}".strip(), issue=issue["number"]))
+    print(f"ok   {gh_board.sync_ratings(board, status)} new ratings")
+    return 0
 
 
 def check(path: str) -> int:
@@ -57,7 +77,8 @@ def main() -> None:
     for name, help_ in [("check", "validate a project config and print each work type's path"),
                         ("init", "create the status tables and the App Knowledge store"),
                         ("bootstrap", "App Knowledge reads every repo and writes cited pages"),
-                        ("status", "list work items, their stage, rounds and cost")]:
+                        ("status", "list work items, their stage, rounds and cost"),
+                        ("sync", "run new board issues and copy handoff ratings into feedback")]:
         sub.add_parser(name, help=help_).add_argument("config")
     for name, help_ in [("ask", "ask App Knowledge a question"), ("submit", "send a request through the factory")]:
         s = sub.add_parser(name, help=help_)
@@ -75,8 +96,13 @@ def main() -> None:
         sys.exit(knowledge(cfg, "Answer", a.text))
     if a.cmd == "status":
         sys.exit(show(cfg))
+    if a.cmd == "sync":
+        sys.exit(sync(cfg))
     if a.cmd == "submit":
-        item = asyncio.run(stages.Pipeline(cfg).submit(a.text))
+        board = make_board(cfg)
+        if board:
+            board.setup()
+        item = asyncio.run(stages.Pipeline(cfg, board=board).submit(a.text))
         show(cfg)
         print(f"\nitem {item}: documents in {cfg.root / 'work' / item}")
 

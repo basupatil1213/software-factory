@@ -1,0 +1,66 @@
+"""The GitHub front door, against a fake board that records what would be sent."""
+import asyncio
+
+from pipeline import board as gh_board
+from pipeline import stages, status
+from tests.test_stages import project, scripted
+
+
+class FakeBoard:
+    def __init__(self):
+        self.stages, self.comments, self.reacts, self.issues = [], {}, {}, []
+
+    def open(self, title, body):
+        self.issues.append(title)
+        return 7
+
+    def add(self, issue):
+        self.issues.append(issue)
+
+    def stage(self, issue, stage):
+        self.stages.append(stage)
+
+    def comment(self, issue, body):
+        cid = 1000 + len(self.comments)
+        self.comments[cid] = body
+        return cid
+
+    def reactions(self, comment_id):
+        return self.reacts.get(comment_id, [])
+
+
+def test_card_follows_stages_and_every_handoff_is_posted(tmp_path):
+    cfg, _ = project(tmp_path)
+    board = FakeBoard()
+    item = asyncio.run(stages.Pipeline(cfg, scripted(), board).submit("add a health endpoint"))
+    assert board.stages == ["Intake", "Requirement", "Plan", "Build", "QA", "Done"]
+    assert status.item(item)["issue"] == 7
+    handoffs = [b for b in board.comments.values() if b.startswith("**")]
+    assert [h.split("**")[1] for h in handoffs] == [
+        "intake → requirement-analyst", "requirement-analyst → tech-lead", "tech-lead → builder",
+        "builder → code-reviewer", "code-reviewer → qa", "qa → pipeline"]
+    assert all("React 👍 or 👎" in h for h in handoffs)
+
+
+def test_waiting_goes_to_its_column_with_the_question(tmp_path):
+    cfg, _ = project(tmp_path)
+    board = FakeBoard()
+    asyncio.run(stages.Pipeline(cfg, scripted(review="VERDICT: changes"), board).submit("x", issue=12))
+    assert board.issues == [12]
+    assert board.stages[-1] == "Waiting on you"
+    assert any(b.startswith("**Waiting on you.** No agreement after 3 rounds") for b in board.comments.values())
+
+
+def test_thumbs_down_lands_in_feedback_once(tmp_path):
+    cfg, _ = project(tmp_path)
+    board = FakeBoard()
+    item = asyncio.run(stages.Pipeline(cfg, scripted(), board).submit("x"))
+    with status.connect() as c:
+        hid, cid = c.execute("SELECT id, comment_id FROM factory.handoffs WHERE item_id=%s AND from_agent='code-reviewer'",
+                             (item,)).fetchone()
+    board.reacts[cid] = [("-1", "me"), ("eyes", "me")]
+    assert gh_board.sync_ratings(board, status) == 1
+    assert gh_board.sync_ratings(board, status) == 0
+    with status.connect() as c:
+        assert c.execute("SELECT rating, signal FROM factory.feedback WHERE handoff_id=%s", (hid,)).fetchall() == \
+            [(-1, "reaction:me:-1")]
