@@ -86,7 +86,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
                if skills and p and (p / ".claude-plugin" / "plugin.json").is_file()]
     if skills:
         tools.append("Skill")
-        instructions += SKILL_RULES
+        instructions += SKILL_RULES + "\n\nBefore any other step, load each of your skills with the Skill tool: " + ", ".join(skills) + "."
     audit = work / "audit.jsonl"
     mcp = {}
     if spec.get("knowledge") in ("read", "write"):  # only App Knowledge writes the store
