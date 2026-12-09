@@ -1,6 +1,7 @@
 """Moves one work item through the smallest loop:
 Intake > Requirement > Plan > Build <> Review > QA (local) > merge.
 Agents only think; the pipeline owns git, the test gate, merges and the status table."""
+import os
 import re
 import shlex
 import subprocess
@@ -114,7 +115,8 @@ class Pipeline:
                                  f"Stage: {cfg.qa_stages[0]}\nTest command: {test}",
                                  "pipeline", r, worktree=wt, bash_extra=[test])
             self._commit(wt, f"{item}: QA tests (round {rounds})")
-            gate = subprocess.run(shlex.split(test), cwd=wt, capture_output=True, text=True)
+            clean = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}  # not the factory's own venv
+            gate = subprocess.run(shlex.split(test), cwd=wt, capture_output=True, text=True, env=clean)
             (work / f"gate{r}.log").write_text(gate.stdout + gate.stderr)
             last = f"qa{r}.md"
             if (field(qa, "VERDICT") or "").lower() == "pass" and gate.returncode == 0:

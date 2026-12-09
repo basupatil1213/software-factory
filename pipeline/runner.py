@@ -60,8 +60,9 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
                              write_roots=write_roots, bash_allow=bash_allow)
         with audit.open("a") as f:
             f.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "agent": agent,
-                                "tool": data["tool_name"], "input": data["tool_input"],
-                                "denied": reason}, default=str)[:2000] + "\n")
+                                "tool": data["tool_name"],
+                                "input": json.dumps(data["tool_input"], default=str)[:1500],
+                                "denied": reason}) + "\n")
         if reason:
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                            "permissionDecisionReason": reason}}
