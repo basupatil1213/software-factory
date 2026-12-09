@@ -70,6 +70,8 @@ class Config:
     per_run_budget: dict = field(default_factory=dict)
     knowledge_url: str = ""
     front_door: dict = field(default_factory=dict)
+    skill_changes: dict = field(default_factory=dict)   # agent -> {"add": [...], "remove": [...]}
+    skills_dir: Path | None = None                      # the project's own skills plugin
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -154,6 +156,17 @@ def load(path: str | Path) -> Config:
     slug = "".join(ch if ch.isalnum() else "_" for ch in str(project).lower())
     knowledge_url = (raw.get("knowledge") or {}).get("url") or f"postgresql://localhost:5433/ak_{slug}"
 
+    sk = raw.get("skills") or {}
+    skills_dir = path.parent.resolve() / sk.get("dir", "factory-skills")
+    skill_changes = {}
+    for name, change in (sk.get("agents") or {}).items():
+        if name not in AGENTS:
+            errors.append(f"skills.agents.{name}: unknown agent")
+        elif not isinstance(change, dict) or set(change) - {"add", "remove"}:
+            errors.append(f"skills.agents.{name}: use add: [...] and remove: [...]")
+        else:
+            skill_changes[name] = {"add": list(change.get("add") or []), "remove": list(change.get("remove") or [])}
+
     front_door = raw.get("front_door") or {}
     if front_door.get("board") == "github":
         if "/" not in str(front_door.get("repo", "")):
@@ -166,7 +179,8 @@ def load(path: str | Path) -> Config:
     if errors:
         raise ConfigError("\n".join(errors))
     return Config(project, repos, agents, models, qa_stages, max_rounds,
-                  int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door, warnings)
+                  int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door,
+                  skill_changes, skills_dir, warnings)
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:

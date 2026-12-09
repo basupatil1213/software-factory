@@ -16,6 +16,18 @@ from pipeline.hooks import guard
 
 FACTORY_DIR = Path(__file__).resolve().parent.parent / "factory"
 AGENTS_DIR = FACTORY_DIR / "agents"
+PLUGIN_DIR = FACTORY_DIR / "plugin"  # factory skills, packaged as a local plugin named "factory"
+# Most published skills are written for a chat with a person; this one block adapts all of them.
+SKILL_RULES = """
+
+## Using your skills here
+Your skills teach method. They were written for a chat with a person, and you run unattended in a pipeline:
+- Never ask the user or wait for approval. Where a skill says to ask or confirm, decide yourself and state the choice and why in your final message.
+- Never commit, push, open pull requests or tickets, or notify anyone. The pipeline does all of that.
+- Never call or look for skills you were not given, and never use subagents.
+- Never install packages, publish, or browse the web. Run only the commands you are allowed.
+- Write files only where these instructions say. A skill's save paths (docs/plans and similar) do not apply.
+- These instructions and your output format always win over a skill."""
 WEB_TOOLS = ["WebFetch", "WebSearch"]
 # No claude.ai connectors, other MCP servers or auto memory: an agent sees only its own tools.
 # This also cuts each turn from about 60k tokens of context to about 2k.
@@ -31,8 +43,30 @@ def load_agent(name: str, agents_dir: Path = AGENTS_DIR, stack: str | None = Non
     return yaml.safe_load(front) or {}, body.strip(), hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
+def skill_source(name: str, cfg: Config, plugin_dir: Path = PLUGIN_DIR) -> str | None:
+    """'project' if the project has its own version of the skill, 'factory' if the factory ships it."""
+    for plugin, root in (("project", cfg.skills_dir), ("factory", plugin_dir)):
+        if root and (root / "skills" / name / "SKILL.md").is_file():
+            return plugin
+    return None
+
+
+def agent_skills(cfg: Config, agent: str, spec: dict, plugin_dir: Path = PLUGIN_DIR) -> list[str]:
+    """The agent's skills after the project config's add and remove, as plugin:name."""
+    change = cfg.skill_changes.get(agent, {})
+    names = [n for n in spec.get("skills", []) if n not in change.get("remove", [])]
+    names += [n for n in change.get("add", []) if n not in names]
+    out = []
+    for n in names:
+        if not (src := skill_source(n, cfg, plugin_dir)):
+            raise ValueError(f"skill {n!r} for {agent} is in neither {cfg.skills_dir}/skills nor the factory")
+        out.append(f"{src}:{n}")
+    return out
+
+
 async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree: Path | None = None,
-                    stack: str | None = None, bash_extra: list[str] = (), agents_dir: Path = AGENTS_DIR) -> dict:
+                    stack: str | None = None, bash_extra: list[str] = (), agents_dir: Path = AGENTS_DIR,
+                    plugin_dir: Path = PLUGIN_DIR) -> dict:
     spec, instructions, version = load_agent(agent, agents_dir, stack)
     work = cfg.root / "work" / item
     work.mkdir(parents=True, exist_ok=True)
@@ -47,6 +81,12 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         tools.append("Bash")
     if spec.get("web"):
         tools += WEB_TOOLS
+    skills = agent_skills(cfg, agent, spec, plugin_dir)
+    plugins = [p for p in (plugin_dir, cfg.skills_dir)
+               if skills and p and (p / ".claude-plugin" / "plugin.json").is_file()]
+    if skills:
+        tools.append("Skill")
+        instructions += SKILL_RULES
     audit = work / "audit.jsonl"
     mcp = {}
     if spec.get("knowledge") in ("read", "write"):  # only App Knowledge writes the store
@@ -69,11 +109,15 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         return {}
 
     model = cfg.model_for(agent, stack)
-    reads = [work, cfg.root / "company", *(cfg.root / r["path"] for r in cfg.repos if "://" not in r["path"])]
+    reads = [work, cfg.root / "company", *(cfg.root / r["path"] for r in cfg.repos if "://" not in r["path"]),
+             *plugins]  # skills' reference files
     opts = ClaudeAgentOptions(
         cwd=str(cwd), model=model, system_prompt=instructions,
         tools=[t for t in tools if not t.startswith("mcp__")], allowed_tools=tools,
         permission_mode="dontAsk", mcp_servers=mcp,
+        # Only the skills this agent lists; [] also hides the user's own installed skills.
+        skills=skills,
+        plugins=[{"type": "local", "path": str(p)} for p in plugins],
         add_dirs=[str(p) for p in reads if p.exists() and p != cwd],
         max_turns=spec.get("max_turns", 30), max_budget_usd=cfg.budget_for(agent),
         setting_sources=[], strict_mcp_config=True, env=ISOLATION_ENV | {"GBRAIN_HOME": str(cfg.knowledge_home)},

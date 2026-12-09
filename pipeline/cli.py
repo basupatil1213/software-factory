@@ -46,7 +46,28 @@ def check(path: str) -> int:
     return 0
 
 
+def skills(cfg) -> int:
+    """Each agent's skills after the project's changes, and where each skill comes from."""
+    files = sorted(runner.AGENTS_DIR.glob("*.md")) + sorted((runner.FACTORY_DIR / "stacks").glob("*/*.md"))
+    for f in files:
+        name = f.stem if f.parent == runner.AGENTS_DIR else f"{f.stem} ({f.parent.name})"
+        spec, _, _ = runner.load_agent(f.stem, f.parent)
+        try:
+            got = runner.agent_skills(cfg, f.stem, spec)
+        except ValueError as e:
+            got = [f"ERROR {e}"]
+        print(f"{name:<28} {', '.join(got) or '-'}")
+    print(f"\nproject skills: {cfg.skills_dir}/skills/<name>/SKILL.md (same name replaces the factory's)")
+    return 0
+
+
 def init(cfg) -> int:
+    plugin = cfg.skills_dir / ".claude-plugin" / "plugin.json"
+    if not plugin.exists():
+        plugin.parent.mkdir(parents=True)
+        (cfg.skills_dir / "skills").mkdir(exist_ok=True)
+        plugin.write_text('{\n  "name": "project",\n  "description": "This project\'s own factory skills"\n}\n')
+        print(f"ok   project skills folder: {cfg.skills_dir}")
     status.init()
     print("ok   status tables ready")
     print(f"ok   App Knowledge {status.init_knowledge(cfg.knowledge_url, cfg.knowledge_home)}: {cfg.knowledge_url}")
@@ -78,7 +99,8 @@ def main() -> None:
                         ("init", "create the status tables and the App Knowledge store"),
                         ("bootstrap", "App Knowledge reads every repo and writes cited pages"),
                         ("status", "list work items, their stage, rounds and cost"),
-                        ("sync", "run new board issues and copy handoff ratings into feedback")]:
+                        ("sync", "run new board issues and copy handoff ratings into feedback"),
+                        ("skills", "list each agent's skills and where each comes from")]:
         sub.add_parser(name, help=help_).add_argument("config")
     for name, help_ in [("ask", "ask App Knowledge a question"), ("submit", "send a request through the factory")]:
         s = sub.add_parser(name, help=help_)
@@ -96,6 +118,8 @@ def main() -> None:
         sys.exit(knowledge(cfg, "Answer", a.text))
     if a.cmd == "status":
         sys.exit(show(cfg))
+    if a.cmd == "skills":
+        sys.exit(skills(cfg))
     if a.cmd == "sync":
         sys.exit(sync(cfg))
     if a.cmd == "submit":
