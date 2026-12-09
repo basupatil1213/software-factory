@@ -30,7 +30,7 @@ Always on: App Knowledge (3), Company Knowledge, Factory Coach (5), the pipeline
 
 ## Design
 
-The design is in [docs/design](docs/design). Start with [00-overview.md](docs/design/00-overview.md).
+The design is in [docs/design](docs/design). Start with [00-overview.md](docs/design/00-overview.md). The visual sign-off page is [docs/signoff/index.html](docs/signoff/index.html).
 
 ## Status
 
