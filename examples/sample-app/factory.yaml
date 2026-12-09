@@ -1,0 +1,26 @@
+project: sample-app
+
+repos:
+  - name: api
+    path: ./api
+    stack: python
+    test: uv run pytest
+    run: uv run python -m api
+  - name: web
+    path: ./web
+    stack: typescript-web
+    test: npm test
+
+qa:
+  stages:
+    - name: local
+
+wip_limit: 2
+
+models:
+  default: claude-sonnet-5-5
+
+agents:
+  vision-reviewer: { on: false, instead: you }
+  release-watcher: off
+  loops: { max_rounds: 3 }
