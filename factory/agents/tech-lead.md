@@ -1,4 +1,5 @@
 ---
+skills: [writing-plans]
 knowledge: read
 max_turns: 20
 ---

@@ -1,4 +1,5 @@
 ---
+skills: [architecture-decision-records]
 knowledge: write
 bash: [git log, git show, git blame]
 max_turns: 40

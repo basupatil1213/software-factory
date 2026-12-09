@@ -1,4 +1,5 @@
 ---
+skills: [tdd, test-master]
 writes: ["{worktree}/tests"]
 bash: [git status, git diff, ls]
 max_turns: 30

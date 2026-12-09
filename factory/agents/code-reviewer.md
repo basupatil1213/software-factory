@@ -1,4 +1,5 @@
 ---
+skills: [code-review-and-quality, find-bugs]
 knowledge: read
 max_turns: 20
 ---

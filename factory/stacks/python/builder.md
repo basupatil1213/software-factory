@@ -1,4 +1,5 @@
 ---
+skills: [tdd, incremental-implementation, code-simplification, python-pro]
 writes: ["{worktree}"]
 bash: [git status, git diff, ls]
 max_turns: 60

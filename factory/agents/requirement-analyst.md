@@ -1,4 +1,5 @@
 ---
+skills: [user-stories, test-scenarios]
 knowledge: read
 max_turns: 20
 ---
