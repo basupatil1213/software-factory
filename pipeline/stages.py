@@ -50,11 +50,20 @@ class Pipeline:
 
     def _stage(self, item: str, stage: str, **fields) -> None:
         status.update_item(item, stage=stage, **fields)
-        if self.board:
-            self.board.stage(self.issues[item], stage)
+        self._board(item, "stage", stage)
 
     def _say(self, item: str, text: str) -> int | None:
-        return self.board.comment(self.issues[item], text) if self.board else None
+        return self._board(item, "comment", text)
+
+    def _board(self, item: str, call: str, *args):
+        """The status table is the record; a board error (rate limit, network) is printed, never fatal."""
+        if not (self.board and self.issues.get(item)):
+            return None
+        try:
+            return getattr(self.board, call)(self.issues[item], *args)
+        except Exception as e:
+            print(f"warn board {call} for {item}: {type(e).__name__}: {getattr(e, 'stderr', '') or e}".strip())
+            return None
 
     async def step(self, item: str, agent: str, prompt: str, to: str, suffix: str = "", **kw) -> str:
         res = await self.run(self.cfg, item, agent, prompt, **kw)
@@ -77,14 +86,18 @@ class Pipeline:
             return None
         (self.cfg.root / "work" / item).mkdir(parents=True, exist_ok=True)
         if self.board:
+            try:
+                if issue:
+                    self.board.add(issue)
+                else:
+                    issue = self.board.open(request.splitlines()[0][:80], request)
+            except Exception as e:
+                print(f"warn board: no card for {item}: {type(e).__name__}: {getattr(e, 'stderr', '') or e}".strip())
             if issue:
-                self.board.add(issue)
-            else:
-                issue = self.board.open(request.splitlines()[0][:80], request)
-            self.issues[item] = issue
-            status.update_item(item, issue=issue)
-            self._say(item, f"Factory item `{item}` started.")
-            self.board.stage(issue, "Intake")
+                self.issues[item] = issue
+                status.update_item(item, issue=issue)
+                self._say(item, f"Factory item `{item}` started.")
+                self._board(item, "stage", "Intake")
         try:
             await self._feature(item, request)
             self._stage(item, "Done", state="done")
@@ -95,18 +108,16 @@ class Pipeline:
         except Exception as e:  # Failed, or anything unexpected: the item must not stay "running"
             reason = str(e) if isinstance(e, Failed) else f"{type(e).__name__}: {e}"
             status.update_item(item, stage="Failed", state="failed", question=reason[:500])
-            try:
-                self._stage(item, "Failed")
-                self._say(item, f"**Failed.** {reason}")
-            except Exception:
-                pass  # the board being down must not hide the failure in the status table
+            self._stage(item, "Failed")
+            self._say(item, f"**Failed.** {reason}")
             if item in self.worktrees:  # keep the branch for a look; drop the checkout
                 repo, wt = self.worktrees.pop(item)
                 subprocess.run([*SAFE_GIT, "-C", str(repo), "worktree", "remove", "--force", str(wt)], capture_output=True)
         return item
 
     async def _feature(self, item: str, request: str) -> None:
-        card = await self.step(item, "intake", f"Request:\n{request}", "requirement-analyst")
+        card = await self.step(item, "intake", f"Request:\n{request}\n\nThis project's Company Knowledge: "
+                               f"{self.cfg.root / 'company'}", "requirement-analyst")
         kind, title = (field(card, "TYPE") or "").lower(), field(card, "TITLE") or request[:60]
         status.update_item(item, type=kind or "unknown", title=title)
         for name in ("MISSING", "DUPLICATE"):
@@ -219,6 +230,11 @@ class Pipeline:
         git(path, "worktree", "remove", "--force", str(wt))
         self.worktrees.pop(item, None)
         status.handoff(item, "pipeline", "done", "merged", None)
+        try:  # keep App Knowledge current; the merge stands even if this fails
+            await self.step(item, "app-knowledge", f"Job: Record\nMerged into {repo['name']} ({path}): {title}\n"
+                            f"Change: {work / f'diff{r}.patch'}\n{req_docs}", "done", worktree=cfg.root)
+        except Exception as e:
+            print(f"warn App Knowledge did not record {item}: {e}")
 
     @staticmethod
     def _merge(item: str, path: Path, base: str, branch: str, title: str) -> None:

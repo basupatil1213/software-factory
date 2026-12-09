@@ -31,7 +31,8 @@ def scripted(review="VERDICT: approve", qa="VERDICT: pass", quick="VERDICT: go",
         text = {"intake": card, "requirement-analyst": "# Health\n1. GET /health returns 200",
                 "vision-reviewer": quick if prompt.startswith("Quick check") else vision,
                 "security-reviewer": security, "market-research": "# Research: health checks",
-                "tech-lead": "# Plan", "builder": "done", "code-reviewer": review, "qa": qa}[agent]
+                "tech-lead": "# Plan", "builder": "done", "code-reviewer": review, "qa": qa,
+                "app-knowledge": "Recorded: changes/health"}[agent]
         return {"status": "ok", "text": text}
     return run
 
@@ -54,7 +55,8 @@ def test_happy_path_merges(tmp_path):
         hops = c.execute("SELECT from_agent, to_agent FROM factory.handoffs WHERE item_id=%s ORDER BY id",
                          (item,)).fetchall()
     assert [h[0] for h in hops] == ["intake", "vision-reviewer", "requirement-analyst", "security-reviewer",
-                                    "vision-reviewer", "tech-lead", "builder", "qa", "code-reviewer", "pipeline"]
+                                    "vision-reviewer", "tech-lead", "builder", "qa", "code-reviewer", "pipeline",
+                                    "app-knowledge"]
 
 
 def test_reviewer_that_always_rejects_stops_at_round_3(tmp_path):

@@ -40,7 +40,7 @@ def test_card_follows_stages_and_every_handoff_is_posted(tmp_path):
         "intake → requirement-analyst", "vision-reviewer → requirement-analyst",
         "requirement-analyst → security-reviewer", "security-reviewer → vision-reviewer",
         "vision-reviewer → tech-lead", "tech-lead → builder",
-        "builder → qa", "qa → code-reviewer", "code-reviewer → pipeline"]
+        "builder → qa", "qa → code-reviewer", "code-reviewer → pipeline", "app-knowledge → done"]
     assert all("React 👍 or 👎" in h for h in handoffs)
 
 
@@ -77,3 +77,17 @@ def test_second_submit_for_the_same_issue_is_skipped(tmp_path):
 
 def test_agent_text_cannot_mention_people():
     assert "@​someone" in gh_board.handoff_comment("qa", "pipeline", None, "x.md", "ping @someone")
+
+
+def test_a_failing_board_never_stops_the_work(tmp_path):
+    class DownBoard(FakeBoard):
+        def __getattribute__(self, name):
+            if name in ("open", "add", "stage", "comment"):
+                def fail(*a, **k):
+                    raise RuntimeError("API rate limit exceeded")
+                return fail
+            return object.__getattribute__(self, name)
+
+    cfg, repo = project(tmp_path)
+    item = asyncio.run(stages.Pipeline(cfg, scripted(), DownBoard()).submit("add a health endpoint"))
+    assert status.item(item)["state"] == "done"
