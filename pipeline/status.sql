@@ -47,3 +47,9 @@ CREATE TABLE IF NOT EXISTS factory.feedback (
   signal      text,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
+
+-- Step 4.1: the GitHub board mirrors these.
+ALTER TABLE factory.items    ADD COLUMN IF NOT EXISTS issue int;
+ALTER TABLE factory.items    ADD COLUMN IF NOT EXISTS card text;
+ALTER TABLE factory.handoffs ADD COLUMN IF NOT EXISTS comment_id bigint;
+CREATE UNIQUE INDEX IF NOT EXISTS feedback_once ON factory.feedback (handoff_id, signal);

@@ -56,10 +56,40 @@ def update_item(item_id: str, **fields) -> None:
         c.execute(f"UPDATE factory.items SET {sets} WHERE id = %(id)s", fields | {"id": item_id})
 
 
-def handoff(item_id: str, from_agent: str, to_agent: str, verdict: str | None, file: str | None) -> None:
+def handoff(item_id: str, from_agent: str, to_agent: str, verdict: str | None, file: str | None) -> int:
     with connect() as c:
-        c.execute("INSERT INTO factory.handoffs (item_id, from_agent, to_agent, verdict, file) VALUES (%s, %s, %s, %s, %s)",
-                  (item_id, from_agent, to_agent, verdict, file))
+        return c.execute("INSERT INTO factory.handoffs (item_id, from_agent, to_agent, verdict, file) "
+                         "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                         (item_id, from_agent, to_agent, verdict, file)).fetchone()[0]
+
+
+def set_comment(handoff_id: int, comment_id: int) -> None:
+    with connect() as c:
+        c.execute("UPDATE factory.handoffs SET comment_id = %s WHERE id = %s", (comment_id, handoff_id))
+
+
+def item(item_id: str) -> dict:
+    with connect() as c:
+        cur = c.execute("SELECT * FROM factory.items WHERE id = %s", (item_id,))
+        return dict(zip([d.name for d in cur.description], cur.fetchone()))
+
+
+def known_issues() -> set[int]:
+    with connect() as c:
+        return {r[0] for r in c.execute("SELECT issue FROM factory.items WHERE issue IS NOT NULL")}
+
+
+def rated_handoffs() -> list[tuple[int, int]]:
+    """(handoff id, comment id) for every handoff posted to the board."""
+    with connect() as c:
+        return c.execute("SELECT id, comment_id FROM factory.handoffs WHERE comment_id IS NOT NULL").fetchall()
+
+
+def add_feedback(handoff_id: int, rating: int, signal: str, note: str | None = None) -> bool:
+    """Record one rating once; returns False if it was already recorded."""
+    with connect() as c:
+        return c.execute("INSERT INTO factory.feedback (handoff_id, rating, note, signal) VALUES (%s, %s, %s, %s) "
+                         "ON CONFLICT (handoff_id, signal) DO NOTHING", (handoff_id, rating, note, signal)).rowcount == 1
 
 
 def items() -> list[tuple]:
