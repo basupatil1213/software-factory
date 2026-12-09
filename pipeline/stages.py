@@ -1,6 +1,7 @@
 """Moves one work item through the smallest loop:
 Intake > Requirement > Plan > Build <> Review > QA (local) > merge.
 Agents only think; the pipeline owns git, the test gate, merges and the status table."""
+import asyncio
 import fcntl
 import json
 import re
@@ -184,7 +185,8 @@ class Pipeline:
                 raise Waiting("Requirement: " + req.split("BLOCKED:", 1)[1].strip().splitlines()[0])
             docs = f"Requirement: {work / f'requirement-analyst{r}.md'}"
             if self._on("security-reviewer"):
-                sec = await self.step(item, "security-reviewer", f"{docs}\n{ctx}\n\nRequest:\n{request}", "vision-reviewer", r)
+                sec = await self.step(item, "security-reviewer", f"Requirement check.\n{docs}\n{ctx}\n\nRequest:\n{request}",
+                                      "vision-reviewer", r)
                 if verdict(sec) == "blocked":
                     raise Waiting(f"Security reviewer blocked this requirement. Why: work/{item}/security-reviewer{r}.md")
                 if verdict(sec) == "added":
@@ -203,6 +205,7 @@ class Pipeline:
             raise Waiting(f"No agreement on the requirement after {self.cfg.max_rounds} rounds. "
                           f"Last vision review: work/{item}/vision-reviewer-r{self.cfg.max_rounds}.md")
 
+        docs = await self._solution_and_design(item, f"{docs}\n{ctx}{notes}")
         self._stage(item, "Plan")
         repos = "\n".join(f"- {r['name']} ({r['stack']}) at {self.cfg.root / r['path']}" for r in self.cfg.repos)
         plan = await self.step(item, "tech-lead", f"{docs}\n\nRepos:\n{repos}", "builder")
@@ -211,6 +214,60 @@ class Pipeline:
         if not repo:
             raise Waiting(f"Plan names repo {name!r}, which is not in the config.")
         await self._build(item, title, repo, docs)
+
+    async def _solution_and_design(self, item: str, docs: str) -> str:
+        """Solution and design tracks in parallel, then the trust gate. Returns docs plus the approved designs."""
+        work, tracks = self.cfg.root / "work" / item, {}
+        (work / "design").mkdir(exist_ok=True)
+        if self._on("solution-architect"):
+            tracks["solution"] = ("solution-architect", "architecture-reviewer", docs)
+        if self._on("product-designer"):
+            tracks["design"] = ("product-designer", "design-reviewer", f"{docs}\nYour design folder: {work / 'design'}")
+        if not tracks:
+            return docs
+        self._stage(item, "Solution")
+        done = dict(zip(tracks, await asyncio.gather(*(self._track(item, *t) for t in tracks.values()))))
+        if self._on("security-reviewer"):
+            self._stage(item, "Trust")
+            tp1 = sorted(work.glob("security-reviewer-r*.md"))[-1:]
+            for n in range(1, self.cfg.max_rounds + 1):
+                designs = "".join(f"\nApproved {k}: {v}" for k, v in done.items())
+                gate = await self.step(item, "security-reviewer", f"Trust gate.\n{docs}{designs}\n" +
+                                       (f"Your requirement check: {tp1[0]}" if tp1 else ""), "tech-lead", f"-gate{n}")
+                v = verdict(gate)
+                if v == "approve":
+                    break
+                if v not in done:
+                    raise Waiting(f"Trust gate: {v or 'no verdict'}. Why: work/{item}/security-reviewer-gate{n}.md")
+                done[v] = await self._track(item, *tracks[v], findings=gate)
+            else:
+                raise Waiting(f"Trust gate not passed after {self.cfg.max_rounds} rounds. "
+                              f"Last findings: work/{item}/security-reviewer-gate{self.cfg.max_rounds}.md")
+        return docs + "".join(f"\nApproved {k}: {v}" for k, v in done.items()) + \
+            (f"\nScreens: {work / 'design'}" if "design" in done else "")
+
+    async def _track(self, item: str, maker: str, checker: str, prompt: str, findings: str = "") -> Path:
+        """A maker and its checker, up to max_rounds. Returns the approved doc."""
+        work = self.cfg.root / "work" / item
+        for _ in range(self.cfg.max_rounds):
+            # Numbered on from earlier runs, so a trust-gate send-back or a resume keeps every round.
+            r = f"-r{len(list(work.glob(f'{maker}-r*.md'))) + 1}"
+            out = await self.step(item, maker, prompt + (f"\n\nRevise your last design for these findings:\n{findings}"
+                                                         if findings else ""), checker, r)
+            if "BLOCKED:" in out:
+                raise Waiting(f"{maker}: " + out.split("BLOCKED:", 1)[1].strip().splitlines()[0])
+            doc = work / f"{maker}{r}.md"
+            if not self._on(checker) or "No screens:" in out:  # nothing drawn, nothing to review
+                return doc
+            rev = await self.step(item, checker, f"{prompt}\nTo review: {doc}", maker, r)
+            v = verdict(rev)
+            if v == "approve":
+                return doc
+            if v not in ("changes", "rework"):
+                raise Waiting(f"{checker}: {v or 'no verdict'}. Why: work/{item}/{checker}{r}.md")
+            findings = rev
+        raise Waiting(f"{maker} and {checker} did not agree in {self.cfg.max_rounds} rounds. "
+                      f"Last review: work/{item}/{checker}{r}.md")
 
     def _on(self, agent: str) -> bool:
         return self.cfg.agents[agent].on

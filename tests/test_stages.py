@@ -24,13 +24,17 @@ def project(tmp_path, gate="true"):
 
 
 def scripted(review="VERDICT: approve", qa="VERDICT: pass", quick="VERDICT: go", vision="VERDICT: fits",
-             security="VERDICT: clear", card=CARD):
+             security="VERDICT: clear", card=CARD, arch="VERDICT: approve", design="VERDICT: approve",
+             gate="VERDICT: approve"):
     async def run(cfg, item, agent, prompt, worktree=None, **kw):
         if agent == "builder":
             (worktree / "app.py").write_text((worktree / "app.py").read_text() + "y = 2\n")
         text = {"intake": card, "requirement-analyst": "# Health\n1. GET /health returns 200",
                 "vision-reviewer": quick if prompt.startswith("Quick check") else vision,
-                "security-reviewer": security, "market-research": "# Research: health checks",
+                "security-reviewer": gate if prompt.startswith("Trust gate") else security,
+                "market-research": "# Research: health checks",
+                "solution-architect": "# Solution: health", "architecture-reviewer": arch,
+                "product-designer": "# Design: health\n## Screens\n- status.html", "design-reviewer": design,
                 "tech-lead": "# Plan", "builder": "done", "code-reviewer": review, "qa": qa,
                 "app-knowledge": "Recorded: changes/health"}[agent]
         return {"status": "ok", "text": text}
@@ -55,7 +59,8 @@ def test_happy_path_merges(tmp_path):
         hops = c.execute("SELECT from_agent, to_agent FROM factory.handoffs WHERE item_id=%s ORDER BY id",
                          (item,)).fetchall()
     assert [h[0] for h in hops] == ["intake", "vision-reviewer", "requirement-analyst", "security-reviewer",
-                                    "vision-reviewer", "tech-lead", "builder", "qa", "code-reviewer", "pipeline",
+                                    "vision-reviewer", "solution-architect", "architecture-reviewer",
+                                    "product-designer", "design-reviewer", "security-reviewer", "tech-lead", "builder", "qa", "code-reviewer", "pipeline",
                                     "app-knowledge"]
 
 
@@ -273,3 +278,87 @@ def test_resume_without_saved_state_uses_the_title(tmp_path):
     (cfg.root / "work" / item / "state.json").unlink()  # an item from before state.json
     asyncio.run(pipe.resume(item, "Build it anyway."))
     assert item_row(item)[3] == "done" and merged(repo)
+
+
+# Step 4.3: solution and design tracks, then the trust gate.
+def test_architecture_rework_loops_then_approves(tmp_path):
+    cfg, repo = project(tmp_path)
+    reviews = iter(["VERDICT: rework\n1. reuse the existing router", "VERDICT: approve"])
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "architecture-reviewer":
+            return {"status": "ok", "text": next(reviews)}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    work = cfg.root / "work" / item
+    assert merged(repo) and (work / "solution-architect-r2.md").exists()
+    with status.connect() as c:
+        assert c.execute("SELECT count(*) FROM factory.handoffs WHERE item_id=%s AND from_agent='solution-architect'",
+                         (item,)).fetchone()[0] == 2
+
+
+def test_design_owner_verdict_waits(tmp_path):
+    cfg, repo = project(tmp_path)
+    item = asyncio.run(stages.Pipeline(cfg, scripted(design="VERDICT: owner\nChanges what members see")).submit("x"))
+    assert item_row(item)[3] == "waiting" and "design-reviewer" in status.item(item)["question"]
+    assert not merged(repo)
+
+
+def test_trust_gate_sends_back_to_the_solution_track(tmp_path):
+    cfg, repo = project(tmp_path)
+    gates = iter(["VERDICT: solution\n1. high: no rate limit on /health", "VERDICT: approve"])
+    seen = []
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        seen.append(agent)
+        if agent == "security-reviewer" and prompt.startswith("Trust gate"):
+            return {"status": "ok", "text": next(gates)}
+        if agent == "tech-lead":
+            assert "solution-architect-r2.md" in prompt  # the plan uses the revised solution
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    assert merged(repo) and seen.count("solution-architect") == 2 and seen.count("product-designer") == 1
+
+
+def test_trust_gate_owner_waits_before_build(tmp_path):
+    cfg, repo = project(tmp_path)
+    item = asyncio.run(stages.Pipeline(cfg, scripted(gate="VERDICT: owner\nAccept the risk?")).submit("x"))
+    assert item_row(item)[2:4] == ("Waiting on you", "waiting") and "Trust gate" in status.item(item)["question"]
+    assert not (cfg.root / "work" / item / "worktree").exists()
+
+
+def test_tracks_off_go_straight_to_plan(tmp_path):
+    cfg, repo = project(tmp_path)
+    (tmp_path / "factory.yaml").write_text((tmp_path / "factory.yaml").read_text() +
+                                           "agents:\n  solution-architect: off\n  architecture-reviewer: off\n"
+                                           "  product-designer: off\n  design-reviewer: off\n")
+    cfg = config.load(tmp_path / "factory.yaml")
+    seen = []
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        seen.append(agent)
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    assert merged(repo) and not {"solution-architect", "product-designer"} & set(seen)
+    assert seen.count("security-reviewer") == 1  # no trust gate without a design to check
+
+
+def test_no_screens_skips_the_design_review(tmp_path):
+    cfg, repo = project(tmp_path)
+    seen = []
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        seen.append(agent)
+        if agent == "product-designer":
+            return {"status": "ok", "text": "# Design: health\nNo screens: API only"}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    assert merged(repo) and "design-reviewer" not in seen

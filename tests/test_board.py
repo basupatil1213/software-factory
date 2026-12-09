@@ -33,13 +33,15 @@ def test_card_follows_stages_and_every_handoff_is_posted(tmp_path):
     cfg, _ = project(tmp_path)
     board = FakeBoard()
     item = asyncio.run(stages.Pipeline(cfg, scripted(), board).submit("add a health endpoint"))
-    assert board.stages == ["Intake", "Requirement", "Plan", "Build", "QA", "Done"]
+    assert board.stages == ["Intake", "Requirement", "Solution", "Trust", "Plan", "Build", "QA", "Done"]
     assert status.item(item)["issue"] == 7
     handoffs = [b for b in board.comments.values() if b.startswith("**")]
     assert [h.split("**")[1] for h in handoffs] == [
         "intake → requirement-analyst", "vision-reviewer → requirement-analyst",
         "requirement-analyst → security-reviewer", "security-reviewer → vision-reviewer",
-        "vision-reviewer → tech-lead", "tech-lead → builder",
+        "vision-reviewer → tech-lead", "solution-architect → architecture-reviewer",
+        "architecture-reviewer → solution-architect", "product-designer → design-reviewer",
+        "design-reviewer → product-designer", "security-reviewer → tech-lead", "tech-lead → builder",
         "builder → qa", "qa → code-reviewer", "code-reviewer → pipeline", "app-knowledge → done"]
     assert all("React 👍 or 👎" in h for h in handoffs)
 

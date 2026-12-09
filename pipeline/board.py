@@ -4,7 +4,7 @@ import json
 import subprocess
 
 STAGE_FIELD = "Stage"
-COLUMNS = ["Intake", "Requirement", "Plan", "Build", "QA", "Waiting on you", "Done", "Failed"]
+COLUMNS = ["Intake", "Requirement", "Solution", "Trust", "Plan", "Build", "QA", "Waiting on you", "Done", "Failed"]
 LABEL = "factory"
 RATINGS = {"+1": 1, "-1": -1}
 ANSWER = "/answer"  # a comment starting with this resumes a waiting item
@@ -24,9 +24,13 @@ class GitHubBoard:
         subprocess.run(["gh", "label", "create", LABEL, "--repo", self.repo, "--color", "5319e7",
                         "--description", "Work for the software factory"], capture_output=True)
         fields = json.loads(gh("project", "field-list", self.project, "--owner", self.owner, "--format", "json"))
-        if not any(f["name"] == STAGE_FIELD for f in fields["fields"]):
+        stage = next((f for f in fields["fields"] if f["name"] == STAGE_FIELD), None)
+        if not stage:
             gh("project", "field-create", self.project, "--owner", self.owner, "--name", STAGE_FIELD,
                "--data-type", "SINGLE_SELECT", "--single-select-options", ",".join(COLUMNS))
+        elif missing := [c for c in COLUMNS if c not in {o["name"] for o in stage.get("options", [])}]:
+            # ponytail: the API replaces every option (and clears cards' values), so adding is left to you.
+            print(f"Add these options to the board's {STAGE_FIELD} field in GitHub: {', '.join(missing)}")
 
     def open(self, title: str, body: str) -> int:
         url = gh("issue", "create", "--repo", self.repo, "--title", title, "--body", body, "--label", LABEL).strip()
