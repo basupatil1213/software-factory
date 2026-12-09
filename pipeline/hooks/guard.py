@@ -9,6 +9,7 @@ ALWAYS_BLOCKED = [
 ]
 _SECRET_NAMES = [r"\.env(\.\w+)?", r"[^/]*\.pem", r"id_[rd]sa\w*", r"\.npmrc", r"\.netrc", r"credentials\w*", r"secrets?"]
 SECRET = re.compile(r"(^|/|\s)(" + "|".join(_SECRET_NAMES) + r")(/|$|\s)", re.I)
+GIT_DIR = re.compile(r"^git\s+-C\s+\S+\s+")
 SHELL_META = re.compile(r"[;&|`<>\n]|\$\(")
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 READ_TOOLS = {"Read", "Grep", "Glob"}
@@ -25,7 +26,8 @@ def check(tool: str, args: dict, *, cwd: Path, write_roots: list[Path], bash_all
             return "blocked: secret files"
         if SHELL_META.search(cmd):
             return "blocked: one plain command per call, no chaining or redirects"
-        if not any(cmd == p or cmd.startswith(p + " ") for p in bash_allow):
+        bare = GIT_DIR.sub("git ", cmd)  # `git -C <repo> log` is `git log` on another repo
+        if not any(bare == p or bare.startswith(p + " ") for p in bash_allow):
             return f"blocked: not an allowed command for this agent ({', '.join(bash_allow) or 'none'})"
     elif tool in WRITE_TOOLS:
         target = (cwd / (args.get("file_path") or args.get("notebook_path") or "")).resolve()
