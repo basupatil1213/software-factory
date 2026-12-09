@@ -117,6 +117,9 @@ class Pipeline:
             work = self._finish(item)
         elif st.get("phase") == "build":
             work = self._build(item, st["title"], st["repo"], st["req_docs"], guidance=note)
+        elif st.get("phase") == "solution":  # approved tracks are kept; the rest runs again with the answer
+            docs = f"{st['docs']}\n\n{note}"
+            work = self._design_plan_build(item, st["title"], docs)
         else:  # items from before state.json have only their title
             work = self._feature(item, f"{st.get('request') or row['title']}\n\n{note}")
         status.update_item(item, state="running", question=None)
@@ -205,7 +208,14 @@ class Pipeline:
             raise Waiting(f"No agreement on the requirement after {self.cfg.max_rounds} rounds. "
                           f"Last vision review: work/{item}/vision-reviewer-r{self.cfg.max_rounds}.md")
 
-        docs = await self._solution_and_design(item, f"{docs}\n{ctx}{notes}")
+        docs = f"{docs}\n{ctx}{notes}"
+        self._save(item, phase="solution", title=title, docs=docs)
+        await self._design_plan_build(item, title, docs)
+
+    async def _design_plan_build(self, item: str, title: str, docs: str) -> None:
+        await self._plan_and_build(item, title, await self._solution_and_design(item, docs))
+
+    async def _plan_and_build(self, item: str, title: str, docs: str) -> None:
         self._stage(item, "Plan")
         repos = "\n".join(f"- {r['name']} ({r['stack']}) at {self.cfg.root / r['path']}" for r in self.cfg.repos)
         plan = await self.step(item, "tech-lead", f"{docs}\n\nRepos:\n{repos}", "builder")
@@ -218,6 +228,7 @@ class Pipeline:
     async def _solution_and_design(self, item: str, docs: str) -> str:
         """Solution and design tracks in parallel, then the trust gate. Returns docs plus the approved designs."""
         work, tracks = self.cfg.root / "work" / item, {}
+        done = {k: Path(v) for k, v in self._load(item).get("approved", {}).items()}
         (work / "design").mkdir(exist_ok=True)
         if self._on("solution-architect"):
             tracks["solution"] = ("solution-architect", "architecture-reviewer", docs)
@@ -225,12 +236,15 @@ class Pipeline:
             tracks["design"] = ("product-designer", "design-reviewer", f"{docs}\nYour design folder: {work / 'design'}")
         if not tracks:
             return docs
-        self._stage(item, "Solution")
-        done = dict(zip(tracks, await asyncio.gather(*(self._track(item, *t) for t in tracks.values()))))
+        if todo := {k: t for k, t in tracks.items() if k not in done}:
+            self._stage(item, "Solution")
+            done |= dict(zip(todo, await asyncio.gather(*(self._track(item, *t) for t in todo.values()))))
+            self._save(item, approved={k: str(v) for k, v in done.items()})
         if self._on("security-reviewer"):
             self._stage(item, "Trust")
             tp1 = sorted(work.glob("security-reviewer-r*.md"))[-1:]
-            for n in range(1, self.cfg.max_rounds + 1):
+            for _ in range(self.cfg.max_rounds):
+                n = len(list(work.glob("security-reviewer-gate*.md"))) + 1  # numbered on across resumes
                 designs = "".join(f"\nApproved {k}: {v}" for k, v in done.items())
                 gate = await self.step(item, "security-reviewer", f"Trust gate.\n{docs}{designs}\n" +
                                        (f"Your requirement check: {tp1[0]}" if tp1 else ""), "tech-lead", f"-gate{n}")
@@ -240,9 +254,10 @@ class Pipeline:
                 if v not in done:
                     raise Waiting(f"Trust gate: {v or 'no verdict'}. Why: work/{item}/security-reviewer-gate{n}.md")
                 done[v] = await self._track(item, *tracks[v], findings=gate)
+                self._save(item, approved={k: str(v) for k, v in done.items()})
             else:
                 raise Waiting(f"Trust gate not passed after {self.cfg.max_rounds} rounds. "
-                              f"Last findings: work/{item}/security-reviewer-gate{self.cfg.max_rounds}.md")
+                              f"Last findings: work/{item}/security-reviewer-gate{n}.md")
         return docs + "".join(f"\nApproved {k}: {v}" for k, v in done.items()) + \
             (f"\nScreens: {work / 'design'}" if "design" in done else "")
 

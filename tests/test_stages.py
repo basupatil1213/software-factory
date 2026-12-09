@@ -362,3 +362,24 @@ def test_no_screens_skips_the_design_review(tmp_path):
 
     asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
     assert merged(repo) and "design-reviewer" not in seen
+
+
+def test_resume_at_the_trust_gate_keeps_the_approved_designs(tmp_path):
+    cfg, repo = project(tmp_path)
+    seen = []
+    base = scripted(gate="VERDICT: owner\nAccept the no-login risk?")
+    after = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        seen.append(agent)
+        return await (after if "Owner's answer" in prompt else base)(cfg_, item, agent, prompt, **kw)
+
+    pipe = stages.Pipeline(cfg, run)
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    assert item_row(item)[3] == "waiting"
+    seen.clear()
+    asyncio.run(pipe.resume(item, "I accept the risk."))
+    assert item_row(item)[3] == "done" and merged(repo)
+    assert (cfg.root / "work" / item / "security-reviewer-gate2.md").exists()  # the first gate is kept
+    assert seen[0] == "security-reviewer" and not {"requirement-analyst", "solution-architect",
+                                                   "product-designer"} & set(seen)
