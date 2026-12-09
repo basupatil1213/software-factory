@@ -40,3 +40,36 @@ def test_denies(tool, args, reason):
 ])
 def test_allows(tool, args):
     assert check(tool, args, **OPTS) is None
+
+
+# Bypasses found by the independent review (2026-12-09).
+@pytest.mark.parametrize("tool, args, reason", [
+    ("Bash", {"command": "git log --no-index /dev/null /repo/.en?"}, "wildcards"),
+    ("Bash", {"command": "ls $HOME"}, "wildcards"),
+    ("Bash", {"command": "git log HEAD:.env"}, "secret"),
+    ("Bash", {"command": "git log --output=.env"}, "secret"),
+    ("Write", {"file_path": "probe.md/../.git/config"}, "outside"),
+    ("Read", {"file_path": "/repo/config/credentials.json"}, "secret"),
+    ("Read", {"file_path": "/repo/.env.production.local"}, "secret"),
+    ("Read", {"file_path": "/x/my-secrets/API-KEYS.txt"}, "secret"),
+    ("Grep", {"path": "/repo", "glob": ".env*"}, "secret"),
+])
+def test_review_bypasses_denied(tool, args, reason):
+    assert reason in (check(tool, args, **OPTS) or "")
+
+
+def test_write_into_git_dir_denied():
+    opts = dict(OPTS, write_roots=[ROOT / "wt"])
+    assert ".git" in check("Write", {"file_path": str(ROOT / "wt" / ".git")}, cwd=ROOT / "wt",
+                           write_roots=opts["write_roots"], bash_allow=[])
+
+
+def test_reads_limited_to_read_roots():
+    kw = dict(OPTS, read_roots=[Path("/repo")])
+    assert "outside the folders" in check("Read", {"file_path": "/home/me/.config/gh/hosts.yml"}, **kw)
+    assert check("Read", {"file_path": "/repo/src/app.py"}, **kw) is None
+    assert check("Grep", {"pattern": "x", "path": "/repo"}, **kw) is None
+
+
+def test_tilde_inside_an_argument_is_fine():
+    assert check("Bash", {"command": "git log HEAD~1"}, **OPTS) is None
