@@ -1,0 +1,47 @@
+CREATE SCHEMA IF NOT EXISTS factory;
+
+CREATE TABLE IF NOT EXISTS factory.items (
+  id          text PRIMARY KEY,
+  type        text NOT NULL,
+  title       text NOT NULL,
+  stage       text NOT NULL,
+  priority    int  NOT NULL DEFAULT 3,
+  rounds      int  NOT NULL DEFAULT 0,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS factory.runs (
+  id                    bigserial PRIMARY KEY,
+  item_id               text NOT NULL,
+  agent                 text NOT NULL,
+  model                 text NOT NULL,
+  instructions_version  text NOT NULL,
+  status                text NOT NULL,
+  input_tokens          int,
+  output_tokens         int,
+  cache_tokens          int,
+  cost_usd              numeric(10,4),
+  turns                 int,
+  denials               int,
+  started_at            timestamptz NOT NULL,
+  ended_at              timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS factory.handoffs (
+  id          bigserial PRIMARY KEY,
+  item_id     text NOT NULL REFERENCES factory.items(id),
+  from_agent  text NOT NULL,
+  to_agent    text NOT NULL,
+  verdict     text,
+  file        text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS factory.feedback (
+  id          bigserial PRIMARY KEY,
+  handoff_id  bigint NOT NULL REFERENCES factory.handoffs(id),
+  rating      int,
+  note        text,
+  signal      text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
