@@ -1,6 +1,7 @@
 """Runs one agent. The only way any agent runs: instructions, model, tools, guards and cost."""
 import hashlib
 import json
+import tempfile
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -88,6 +89,8 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         tools.append("Skill")
         instructions += SKILL_RULES + "\n\nBefore any other step, load each of your skills with the Skill tool: " + ", ".join(skills) + "."
     audit = work / "audit.jsonl"
+    read_roots = [work, cfg.root / "company", *plugins,
+                  *(cfg.root / r["path"] for r in cfg.repos if "://" not in r["path"])]
     mcp = {}
     if spec.get("knowledge") in ("read", "write"):  # only App Knowledge writes the store
         args = ["serve", "--surface", "starter"] + (["--access", "read-only"] if spec["knowledge"] == "read" else [])
@@ -97,7 +100,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
 
     async def hook(data, tool_use_id, context):
         reason = guard.check(data["tool_name"], data["tool_input"], cwd=cwd,
-                             write_roots=write_roots, bash_allow=bash_allow)
+                             write_roots=write_roots, bash_allow=bash_allow, read_roots=read_roots)
         with audit.open("a") as f:
             f.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "agent": agent,
                                 "tool": data["tool_name"],
@@ -109,8 +112,6 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         return {}
 
     model = cfg.model_for(agent, stack)
-    reads = [work, cfg.root / "company", *(cfg.root / r["path"] for r in cfg.repos if "://" not in r["path"]),
-             *plugins]  # skills' reference files
     opts = ClaudeAgentOptions(
         cwd=str(cwd), model=model, system_prompt=instructions,
         tools=[t for t in tools if not t.startswith("mcp__")], allowed_tools=tools,
@@ -118,9 +119,15 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         # Only the skills this agent lists; [] also hides the user's own installed skills.
         skills=skills,
         plugins=[{"type": "local", "path": str(p)} for p in plugins],
-        add_dirs=[str(p) for p in reads if p.exists() and p != cwd],
+        # No add_dirs: the sandbox makes every added folder writable for commands. Read tools reach any path anyway.
+        # Commands run in the OS sandbox: write only in cwd and temp, no secret files, only the allowed hosts.
+        sandbox={"enabled": True, "allowUnsandboxedCommands": False,
+                 "network": {"allowedDomains": cfg.allowed_domains}},
+        settings=json.dumps({"permissions": {"deny": [f"Read({g})" for g in guard.SECRET_GLOBS]}}),
         max_turns=spec.get("max_turns", 30), max_budget_usd=cfg.budget_for(agent),
-        setting_sources=[], strict_mcp_config=True, env=ISOLATION_ENV | {"GBRAIN_HOME": str(cfg.knowledge_home)},
+        setting_sources=[], strict_mcp_config=True, env=ISOLATION_ENV | {"GBRAIN_HOME": str(cfg.knowledge_home),
+                                                                # caches (uv, pip) per item, in temp: home isn't writable
+                                                                "XDG_CACHE_HOME": str(Path(tempfile.gettempdir()) / "factory-cache" / item)},
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]},
     )
     started, calls, result, error = datetime.now(timezone.utc), [], None, None

@@ -1,0 +1,39 @@
+"""Runs the pipeline's own test gate in the OS sandbox: the gate runs code the agents wrote.
+Writes only in the worktree, its cache and temp; no network; no secret files; no factory env vars."""
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# Kept from the factory's environment; everything else (tokens, database URLs) is dropped.
+ENV_KEEP = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SHELL")
+
+# Secret files, as sandbox regexes; the same files guard.SECRET_GLOBS keeps from agents.
+SECRET_READS = [r"/\.env(\.[^/]*)?$", r"\.pem$", r"/id_[rd]sa[^/]*$", r"/\.(npm|net)rc$",
+                r"credential[^/]*$", r"secret[^/]*(/|$)", r"[Aa][Pp][Ii][-_]?[Kk][Ee][Yy][^/]*$"]
+HOME_SECRETS = (".ssh", ".aws", ".config/gh", ".docker")
+
+
+def _profile(writable: list[Path]) -> str:
+    real = lambda p: os.path.realpath(p)
+    home = Path.home()
+    rules = ["(version 1)", "(allow default)",
+             '(deny network-outbound (remote ip "*:*"))',
+             "(deny file-write*)",
+             "(allow file-write* " + " ".join(f'(subpath "{real(p)}")' for p in writable) +
+             ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))']
+    rules += [f'(deny file-read* (regex #"{r}"))' for r in SECRET_READS]
+    rules += [f'(deny file-read* (subpath "{real(home / h)}"))' for h in HOME_SECRETS]
+    return "\n".join(rules)
+
+
+def run(cmd: list[str], cwd: Path, cache: Path) -> subprocess.CompletedProcess:
+    if sys.platform != "darwin":
+        # ponytail: macOS only; Linux needs bubblewrap here (Claude Code's sandbox uses it there)
+        raise RuntimeError("the test gate sandbox supports macOS only for now")
+    cache.mkdir(parents=True, exist_ok=True)
+    env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
+    env |= {"XDG_CACHE_HOME": str(cache), "TMPDIR": tempfile.gettempdir()}
+    profile = _profile([cwd, cache, Path(tempfile.gettempdir()), Path("/private/tmp")])
+    return subprocess.run(["sandbox-exec", "-p", profile, *cmd], cwd=cwd, capture_output=True, text=True, env=env)

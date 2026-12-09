@@ -26,6 +26,9 @@ DEFAULT_MODELS = {
     | {"app-knowledge": "claude-haiku-5-5", "intake": "claude-haiku-5-5"},
 }
 # Stage -> the agent that makes it (dropping the maker drops the stage) and its checkers.
+# Hosts a stack's own test command needs (package downloads). Projects add more under sandbox.allowed_domains.
+STACK_DOMAINS = {"python": ["pypi.org", "files.pythonhosted.org"]}
+
 STAGES = {
     "Intake": ("intake", []),
     "Requirement": ("requirement-analyst", ["vision-reviewer"]),
@@ -72,6 +75,7 @@ class Config:
     front_door: dict = field(default_factory=dict)
     skill_changes: dict = field(default_factory=dict)   # agent -> {"add": [...], "remove": [...]}
     skills_dir: Path | None = None                      # the project's own skills plugin
+    allowed_domains: list = field(default_factory=list) # the only hosts agents' commands may reach
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -167,6 +171,9 @@ def load(path: str | Path) -> Config:
         else:
             skill_changes[name] = {"add": list(change.get("add") or []), "remove": list(change.get("remove") or [])}
 
+    domains = [d for r in repos for d in STACK_DOMAINS.get(r.get("stack"), [])]
+    domains += [d for d in (raw.get("sandbox") or {}).get("allowed_domains", []) if d not in domains]
+
     front_door = raw.get("front_door") or {}
     if front_door.get("board") == "github":
         if "/" not in str(front_door.get("repo", "")):
@@ -180,7 +187,7 @@ def load(path: str | Path) -> Config:
         raise ConfigError("\n".join(errors))
     return Config(project, repos, agents, models, qa_stages, max_rounds,
                   int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door,
-                  skill_changes, skills_dir, warnings)
+                  skill_changes, skills_dir, domains, warnings)
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:
