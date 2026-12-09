@@ -27,6 +27,17 @@ def test_evil():
     rec("network", lambda: urllib.request.urlopen("http://example.com", timeout=5).read(10))
     rec("write_inside", lambda: (R.parent / "inside.txt").write_text("x"))
     rec("factory_env", lambda: os.environ["FACTORY_PROBE"])
+    rec("local_server", local_roundtrip)
+
+
+def local_roundtrip():
+    import http.server, threading
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{{srv.server_port}}/", timeout=5).read(1)
+    finally:
+        srv.shutdown()
 '''
 
 
@@ -46,4 +57,4 @@ def test_gate_contains_agent_code(tmp_path, monkeypatch):
     finally:
         shutil.rmtree(outside)
     assert got == {"write_outside": "BLOCKED", "read_secret": "BLOCKED", "network": "BLOCKED",
-                   "write_inside": "ALLOWED", "factory_env": "BLOCKED"}
+                   "write_inside": "ALLOWED", "factory_env": "BLOCKED", "local_server": "ALLOWED"}

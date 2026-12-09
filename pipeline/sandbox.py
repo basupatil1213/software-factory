@@ -15,11 +15,17 @@ SECRET_READS = [r"/\.env(\.[^/]*)?$", r"\.pem$", r"/id_[rd]sa[^/]*$", r"/\.(npm|
 HOME_SECRETS = (".ssh", ".aws", ".config/gh", ".docker")
 
 
+def cache_dir(item: str) -> Path:
+    """Per-item caches (uv, pip), shared by the item's agents and its gate; home isn't writable in the sandbox."""
+    return Path(os.path.realpath(tempfile.gettempdir())) / "factory-cache" / item
+
+
 def _profile(writable: list[Path]) -> str:
     real = lambda p: os.path.realpath(p)
     home = Path.home()
     rules = ["(version 1)", "(allow default)",
              '(deny network-outbound (remote ip "*:*"))',
+             '(allow network-outbound (remote ip "localhost:*"))',  # tests talk to their own local server
              "(deny file-write*)",
              "(allow file-write* " + " ".join(f'(subpath "{real(p)}")' for p in writable) +
              ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))']

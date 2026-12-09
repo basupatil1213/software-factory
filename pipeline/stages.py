@@ -5,7 +5,6 @@ import fcntl
 import re
 import shlex
 import subprocess
-import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -139,7 +138,7 @@ class Pipeline:
         # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
         wgit = ["--git-dir=" + (wt / ".git").read_text().split("gitdir:", 1)[1].strip(), f"--work-tree={wt}"]
         docs = f"Requirement: {work / 'requirement-analyst.md'}\nPlan: {work / 'tech-lead.md'}"
-        cache = Path(tempfile.gettempdir()) / "factory-cache" / item  # the agents' cache too (runner.py)
+        cache = sandbox.cache_dir(item)
         findings, rounds, last = "", 0, ""
         while True:
             if rounds >= cfg.max_rounds:
