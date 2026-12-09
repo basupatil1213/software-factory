@@ -383,3 +383,66 @@ def test_resume_at_the_trust_gate_keeps_the_approved_designs(tmp_path):
     assert (cfg.root / "work" / item / "security-reviewer-gate2.md").exists()  # the first gate is kept
     assert seen[0] == "security-reviewer" and not {"requirement-analyst", "solution-architect",
                                                    "product-designer"} & set(seen)
+
+
+# Step 4.4: QA drives the running app in a browser after the test gate.
+def app_project(tmp_path, port):
+    cfg, repo = project(tmp_path)
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n"
+        f"  - {{name: api, path: ./api, stack: python, test: 'true', run: 'python3 -m http.server {port} --bind 127.0.0.1'}}\n"
+        f"qa:\n  stages:\n    - {{name: local, up: [api], apps: {{web: 'http://127.0.0.1:{port}'}}}}\n")
+    return config.load(tmp_path / "factory.yaml"), repo
+
+
+def test_app_qa_runs_the_app_and_gives_qa_a_browser(tmp_path):
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    cfg, repo = app_project(tmp_path, port)
+    seen = {}
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if prompt.startswith("App QA"):
+            seen["browser"] = kw.get("browser")
+            seen["answered"] = stages._answers(f"http://127.0.0.1:{port}", wait=1)
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    assert merged(repo) and seen == {"browser": [f"http://127.0.0.1:{port}"], "answered": True}
+    assert not stages._answers(f"http://127.0.0.1:{port}", wait=1)  # the app was stopped
+    assert (cfg.root / "work" / item / "qa-local-r1.md").exists()
+
+
+def test_app_qa_fail_goes_back_to_the_builder(tmp_path):
+    with __import__("socket").socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    cfg, repo = app_project(tmp_path, port)
+    verdicts = iter(["VERDICT: fail\n1. Done button does nothing", "VERDICT: pass"])
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if prompt.startswith("App QA"):
+            return {"status": "ok", "text": next(verdicts)}
+        if agent == "builder" and "Done button" in prompt:
+            run.fixed = True
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    assert merged(repo) and item_row(item)[4] == 2 and run.fixed
+
+
+def test_an_app_that_never_starts_is_a_finding(tmp_path):
+    cfg, repo = project(tmp_path)
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n  - {name: api, path: ./api, stack: python, test: 'true', run: 'false'}\n"
+        "qa:\n  stages:\n    - {name: local, up: [api], apps: {web: 'http://127.0.0.1:9'}}\n")
+    cfg = config.load(tmp_path / "factory.yaml")
+    stages._answers.__defaults__ = (0.5,)
+    try:
+        item = asyncio.run(stages.Pipeline(cfg, scripted()).submit("x"))
+    finally:
+        stages._answers.__defaults__ = (30,)
+    assert item_row(item)[3:5] == ("waiting", 3)
+    assert not merged(repo)

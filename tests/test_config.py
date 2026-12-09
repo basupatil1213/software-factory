@@ -52,3 +52,18 @@ def test_model_for(tmp_path):
     assert cfg.model_for("intake") == "claude-haiku-5-5"
     assert cfg.model_for("builder", "python") == "claude-opus-5-5"
     assert cfg.model_for("builder", "swift-ios") == "claude-sonnet-5-5"
+
+
+def test_a_stack_without_a_builder_is_an_error(tmp_path):
+    (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: cobol, test: 'true'}\n")
+    with pytest.raises(config.ConfigError, match="no builder for 'cobol'; known: .*web"):
+        config.load(tmp_path / "factory.yaml")
+
+
+def test_qa_up_needs_a_repo_with_a_run_command(tmp_path):
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\n"
+        "qa:\n  stages:\n    - {name: local, up: [a], apps: {web: 'localhost:3000'}}\n")
+    with pytest.raises(config.ConfigError) as e:
+        config.load(tmp_path / "factory.yaml")
+    assert "a is not a repo with a run command" in str(e.value) and "needs an http(s) URL" in str(e.value)

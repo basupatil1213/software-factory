@@ -34,7 +34,7 @@ def _profile(writable: list[Path]) -> str:
     return "\n".join(rules)
 
 
-def run(cmd: list[str], cwd: Path, cache: Path) -> subprocess.CompletedProcess:
+def _sandboxed(cmd: list[str], cwd: Path, cache: Path) -> tuple[list[str], dict]:
     if sys.platform != "darwin":
         # ponytail: macOS only; Linux needs bubblewrap here (Claude Code's sandbox uses it there)
         raise RuntimeError("the test gate sandbox supports macOS only for now")
@@ -42,4 +42,15 @@ def run(cmd: list[str], cwd: Path, cache: Path) -> subprocess.CompletedProcess:
     env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
     env |= {"XDG_CACHE_HOME": str(cache), "TMPDIR": tempfile.gettempdir()}
     profile = _profile([cwd, cache, Path(tempfile.gettempdir()), Path("/private/tmp")])
-    return subprocess.run(["sandbox-exec", "-p", profile, *cmd], cwd=cwd, capture_output=True, text=True, env=env)
+    return ["sandbox-exec", "-p", profile, *cmd], env
+
+
+def run(cmd: list[str], cwd: Path, cache: Path) -> subprocess.CompletedProcess:
+    full, env = _sandboxed(cmd, cwd, cache)
+    return subprocess.run(full, cwd=cwd, capture_output=True, text=True, env=env)
+
+
+def start(cmd: list[str], cwd: Path, cache: Path, log: Path) -> subprocess.Popen:
+    """Start an app for QA in the same sandbox, its output to log. The caller stops it."""
+    full, env = _sandboxed(cmd, cwd, cache)
+    return subprocess.Popen(full, cwd=cwd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)

@@ -28,6 +28,28 @@ Product Strategist (19) ──features in roadmap order──▶ Intake (15)
 
 Always on: App Knowledge (3), Company Knowledge, Factory Coach (5), the pipeline (code), the feedback loop.
 
+### Stacks
+
+Each repo names a stack, and the factory ships a builder for it: `python`, `web`, `ios`, `android`,
+`infrastructure` and `ai-evals` (prompts and their eval sets), in `factory/stacks/<stack>/builder.md`. The
+infrastructure builder never applies anything, and the ai-evals builder never lowers the pass bar.
+
+### QA on the running app
+
+A QA stage with `apps` gets a browser run after the test gate: the pipeline starts each repo in `up` with its
+`run` command (the changed repo from its worktree, all in the OS sandbox), waits for the URLs, and QA walks
+every journey as a member would, with screenshots, against the approved screens. A failure goes back to the
+builder like any other finding. The browser is the Playwright MCP server, pinned in `qa.browser`
+(default `@playwright/mcp@0.0.86`), and may open only the app's own origins.
+
+```yaml
+qa:
+  stages:
+    - name: local
+      up: [api, web]
+      apps: { web: http://127.0.0.1:5173 }
+```
+
 ### When an item waits on you
 
 An item stops at "Waiting on you" with one question: Intake needs something, the Vision Reviewer or Security

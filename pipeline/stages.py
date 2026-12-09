@@ -7,6 +7,8 @@ import json
 import re
 import shlex
 import subprocess
+import time
+import urllib.request
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -337,12 +339,45 @@ class Pipeline:
                 continue
             gate = sandbox.run(shlex.split(test), wt, cache)
             (work / f"gate{r}.log").write_text(gate.stdout + gate.stderr)
-            if gate.returncode == 0:
+            if gate.returncode != 0:
+                last = f"gate{r}.log"
+                findings = f"Test command exit {gate.returncode}:\n{(gate.stdout + gate.stderr)[-3000:]}"
+                continue
+            for stage in (s for s in cfg.qa if s.get("apps")):
+                self._stage(item, "QA")
+                if findings := await self._app_qa(item, stage, repo, wt, docs, r, cache):
+                    last = f"qa-{stage['name']}{r}.md"
+                    break
+            else:
                 break
-            last = f"gate{r}.log"
-            findings = f"Test command exit {gate.returncode}:\n{(gate.stdout + gate.stderr)[-3000:]}"
         self._save(item, phase="merge", diff=str(work / f"diff{r}.patch"))
         await self._finish(item)
+
+    async def _app_qa(self, item: str, stage: dict, repo: dict, wt: Path, docs: str, r: str, cache: Path) -> str:
+        """QA drives the running app in a browser. Returns findings, or "" on a pass."""
+        cfg, work, name = self.cfg, self.cfg.root / "work" / item, stage["name"]
+        # ponytail: apps use the ports in the config, so one app QA runs at a time; per-item ports when it queues.
+        with open(cfg.root / "work" / ".app-qa.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            procs = []
+            try:
+                for rr in (x for x in cfg.repos if x["name"] in (stage.get("up") or [])):
+                    cwd = wt if rr["name"] == repo["name"] else cfg.root / rr["path"]  # the change runs from its worktree
+                    procs.append(sandbox.start(shlex.split(rr["run"]), cwd, cache, work / f"app-{rr['name']}{r}.log"))
+                if down := [u for u in stage["apps"].values() if not _answers(u)]:
+                    return f"The app did not start: {', '.join(down)} did not answer in 30 s. Logs: {work}/app-*{r}.log"
+                apps = "\n".join(f"- {k}: {u}" for k, u in stage["apps"].items())
+                qa = await self.step(item, "qa", f"App QA.\n{docs}\nStage: {name}\nApps:\n{apps}\n"
+                                     f"Save screenshots in: {work / 'app-qa'}", "pipeline", f"-{name}{r}",
+                                     worktree=wt, browser=list(stage["apps"].values()))
+            finally:
+                for p in procs:
+                    p.terminate()
+                    try:
+                        p.wait(5)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+        return "" if verdict(qa) == "pass" else qa
 
     async def _finish(self, item: str) -> None:
         st, work = self._load(item), self.cfg.root / "work" / item
@@ -382,3 +417,17 @@ class Pipeline:
         git(path, *wgit, "add", "-A")
         if git(path, *wgit, "status", "--porcelain"):
             git(path, *wgit, "commit", "-q", "-m", message)
+
+
+def _answers(url: str, wait: float = 30) -> bool:
+    """True once the URL answers at all (any HTTP status), within wait seconds."""
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        try:
+            urllib.request.urlopen(url, timeout=2)
+            return True
+        except urllib.error.HTTPError:
+            return True
+        except OSError:
+            time.sleep(0.5)
+    return False

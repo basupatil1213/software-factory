@@ -27,7 +27,10 @@ DEFAULT_MODELS = {
 }
 # Stage -> the agent that makes it (dropping the maker drops the stage) and its checkers.
 # Hosts a stack's own test command needs (package downloads). Projects add more under sandbox.allowed_domains.
-STACK_DOMAINS = {"python": ["pypi.org", "files.pythonhosted.org"]}
+STACK_DOMAINS = {"python": ["pypi.org", "files.pythonhosted.org"], "web": ["registry.npmjs.org"],
+                 "android": ["services.gradle.org", "dl.google.com", "repo.maven.apache.org"],
+                 "infrastructure": ["registry.terraform.io", "releases.hashicorp.com"]}
+STACKS_DIR = Path(__file__).resolve().parent.parent / "factory" / "stacks"
 
 STAGES = {
     "Intake": ("intake", []),
@@ -77,6 +80,8 @@ class Config:
     skills_dir: Path | None = None                      # the project's own skills plugin
     allowed_domains: list = field(default_factory=list) # the only hosts agents' commands may reach
     warnings: list[str] = field(default_factory=list)
+    qa: list[dict] = field(default_factory=list)       # each QA stage: name, up (repos to run), apps (name -> URL)
+    browser_mcp: str = "@playwright/mcp@0.0.86"        # the browser tools app QA drives, an exact npm version
 
     @property
     def knowledge_home(self) -> Path:
@@ -114,6 +119,9 @@ def load(path: str | Path) -> Config:
     if not repos:
         errors.append("repos: at least one repo is needed")
     for i, r in enumerate(repos):
+        if r.get("stack") and not (STACKS_DIR / str(r["stack"]) / "builder.md").exists():
+            known = ", ".join(sorted(p.name for p in STACKS_DIR.iterdir() if (p / "builder.md").exists()))
+            errors.append(f"repos.{r.get('name')}.stack: no builder for {r['stack']!r}; known: {known}")
         for key in ("name", "path", "stack", "test"):
             if not r.get(key):
                 errors.append(f"repos[{i}].{key}: missing")
@@ -154,6 +162,15 @@ def load(path: str | Path) -> Config:
 
     stages = ((raw.get("qa") or {}).get("stages")) or [{"name": "local"}]
     qa_stages = [s["name"] if isinstance(s, dict) else str(s) for s in stages]
+    qa = [s if isinstance(s, dict) else {"name": str(s)} for s in stages]
+    names = {r.get("name"): r for r in repos}
+    for s in qa:
+        for u in s.get("up") or []:
+            if u not in names or not names[u].get("run"):
+                errors.append(f"qa.stages.{s['name']}.up: {u} is not a repo with a run command")
+        for app, url in (s.get("apps") or {}).items():
+            if not str(url).startswith(("http://", "https://")):
+                errors.append(f"qa.stages.{s['name']}.apps.{app}: needs an http(s) URL")
 
     per_run = {"default": 3, "builder": 5} | (((raw.get("budgets") or {}).get("per_run")) or {})
 
@@ -189,7 +206,8 @@ def load(path: str | Path) -> Config:
         raise ConfigError("\n".join(errors))
     return Config(project, repos, agents, models, qa_stages, max_rounds,
                   int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door,
-                  skill_changes, skills_dir, domains, warnings)
+                  skill_changes, skills_dir, domains, warnings, qa,
+                  (raw.get("qa") or {}).get("browser", "@playwright/mcp@0.0.86"))
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:

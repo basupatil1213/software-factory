@@ -65,7 +65,8 @@ def agent_skills(cfg: Config, agent: str, spec: dict, plugin_dir: Path = PLUGIN_
 
 
 async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree: Path | None = None,
-                    stack: str | None = None, bash_extra: list[str] = (), agents_dir: Path = AGENTS_DIR,
+                    stack: str | None = None, bash_extra: list[str] = (), browser: list[str] = (),
+                    agents_dir: Path = AGENTS_DIR,
                     plugin_dir: Path = PLUGIN_DIR) -> dict:
     spec, instructions, version = load_agent(agent, agents_dir, stack)
     work = cfg.root / "work" / item
@@ -98,6 +99,12 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         mcp["knowledge"] = {"type": "stdio", "command": shutil.which("gbrain") or "gbrain", "args": args,
                             "env": {"GBRAIN_HOME": str(cfg.knowledge_home)}}
         tools.append("mcp__knowledge")
+    if browser:  # app QA: a headless browser that may only open the app's own origins
+        origins = ";".join(sorted({"/".join(u.split("/")[:3]) for u in browser}))
+        mcp["browser"] = {"type": "stdio", "command": shutil.which("npx") or "npx",
+                          "args": ["-y", cfg.browser_mcp, "--headless", "--isolated",
+                                   "--allowed-origins", origins, "--output-dir", str(work / "app-qa")]}
+        tools.append("mcp__browser")
 
     async def hook(data, tool_use_id, context):
         reason = guard.check(data["tool_name"], data["tool_input"], cwd=cwd,

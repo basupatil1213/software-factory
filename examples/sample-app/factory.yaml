@@ -6,10 +6,17 @@ repos:
     stack: python
     test: uv run pytest -q
     run: uv run python -m todo.server
+  - name: web
+    path: ./web
+    stack: web
+    test: node --test
+    run: node server.mjs
 
 qa:
   stages:
     - name: local
+      up: [api, web]                          # run these, the changed repo from its worktree
+      apps: { web: http://127.0.0.1:5173 }    # QA drives this in a browser
 
 wip_limit: 2
 
