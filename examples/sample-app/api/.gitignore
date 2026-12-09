@@ -1,0 +1,5 @@
+todos.db
+.venv/
+uv.lock
+__pycache__/
+.pytest_cache/

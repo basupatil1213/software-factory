@@ -4,12 +4,8 @@ repos:
   - name: api
     path: ./api
     stack: python
-    test: uv run pytest
-    run: uv run python -m api
-  - name: web
-    path: ./web
-    stack: typescript-web
-    test: npm test
+    test: uv run pytest -q
+    run: uv run python -m todo.server
 
 qa:
   stages:
