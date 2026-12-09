@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Build plan: the software factory</title>
+</head>
+<body>
+
+<header>
+  <p class="eyebrow">Plan · software-factory</p>
+  <h1>Build the factory, smallest working loop first</h1>
+  <p class="lead">First a small change runs end to end on a sample project. <b>Then each remaining stage is added and proven on the same sample.</b></p>
+  <ve-files>
+    + pipeline/config.py          # load and validate the project config, print paths
+    + pipeline/status.sql         # factory schema: items, runs, handoffs, feedback
+    + pipeline/runner.py          # runs one agent: instructions, model, tools, cost
+    + pipeline/stages.py          # stage rules, round caps, merges, questions to you
+    + pipeline/cli.py             # factory submit, status, answer, rate
+    + pipeline/hooks/guard.py     # blocks force push, rm -rf, dropping databases, secret reads
+    + factory/agents/intake.md    # one instruction file per agent, 19 in the end
+    + factory/stacks/python/      # builder, reviewer and QA driver per stack
+    + examples/sample-app/        # the project every step is proven on
+    + tests/
+  </ve-files>
+  <ve-why>
+    <ve-quote via="prompt" from="you">yes write the build plan</ve-quote>
+  </ve-why>
+</header>
+
+<figure class="hero">
+  <ve-flow label="You submit through the CLI. The pipeline, validated against the project config, runs each agent through one runner, which logs cost to the status table. Agents ask App Knowledge and edit the sample project in their own worktree. The GitHub board mirrors the pipeline later.">
+    <ve-node id="you" at="1 1" sub="factory submit">You</ve-node>
+    <ve-node id="pipe" at="2 1" sub="stages, merges" key claim="3">Pipeline</ve-node>
+    <ve-node id="board" at="3 1" sub="added in step 4" new claim="4">GitHub board</ve-node>
+    <ve-node id="cfg" at="1 2" sub="factory.yaml" claim="1">Config</ve-node>
+    <ve-node id="run" at="2 2" sub="tools, hooks, cost" claim="2">Agent runner</ve-node>
+    <ve-node id="status" at="3 2" shape="db" sub="schema factory">Status</ve-node>
+    <ve-node id="know" at="1 3" shape="db" sub="gbrain" claim="3">App Knowledge</ve-node>
+    <ve-node id="agents" at="2 3" sub="one file each" claim="3 4">Agents</ve-node>
+    <ve-node id="sample" at="3 3" sub="own worktree">Sample app</ve-node>
+    <ve-edge from="you" to="pipe" label="submit"/>
+    <ve-edge from="pipe" to="board" async label="mirrors"/>
+    <ve-edge from="cfg" to="run" claim="1" label="limits"/>
+    <ve-edge from="pipe" to="run" hot label="runs agent"/>
+    <ve-edge from="run" to="status" claim="2" label="logs cost"/>
+    <ve-edge from="run" to="agents" label="loads"/>
+    <ve-edge from="agents" to="know" claim="3" label="asks"/>
+    <ve-edge from="agents" to="sample" claim="3" label="edits"/>
+  </ve-flow>
+  <figcaption><span class="fig-n">Fig. 1</span>Every agent runs through one runner, so limits, guards and cost tracking are built once.</figcaption>
+</figure>
+
+<ve-plan>
+
+  <ve-claim check="factory check rejects a config with a core agent turned off, and prints each work type's path for a valid one.">
+    <p>A project config is checked, and its paths printed, before anything runs.</p>
+    <ve-code title="factory check · sketch" lang="text">
+<script type="text/plain">
+$ factory check examples/sample-app/factory.yaml
+ok   config valid, 2 repos, stacks: python, typescript-web
+ok   models exist: 3
+Feature:  Intake > Requirement > Solution | Design > Trust > Plan > Build > Review > QA(local) > Release
+Bug:      Intake > Diagnose > Build > Review > QA(local) > Release
+note vision-reviewer is off: you check vision fit
+</script>
+    </ve-code>
+  </ve-claim>
+
+  <ve-claim check="A test agent cannot write outside its folder, rm -rf is blocked, and its run appears in the status table with tokens and cost.">
+    <p>Every agent runs sandboxed, with limited tools and its cost recorded.</p>
+    <ve-calls title="One run · sketch">
+<script type="text/plain">
++ **run_agent**(item, agent)                  -- the only way any agent runs
++   cfg = config.agent(agent)                 -- model, tools, budget, on or off
++   text = factory/agents/<agent>.md          -- versioned instructions
++   sdk.query(prompt, allowed_tools, cwd, hooks=[guard])
++   status.log_run(item, agent, model, tokens, cost)
++   status.handoff(item, next)                -- the feedback loop reads this
+</script>
+    </ve-calls>
+    <ve-ask id="runtime" q="What runs each agent?">
+      <ve-opt value="sdk" default note="per-agent tools, hooks, cost per run">Claude Agent SDK</ve-opt>
+      <ve-opt value="headless" note="simplest; cost and hooks need parsing">Headless claude -p runs</ve-opt>
+      <ve-opt value="subagents" note="no real isolation between agents">Subagents in one Claude Code session</ve-opt>
+    </ve-ask>
+    <ve-ask id="lang" q="Which language is the pipeline written in?">
+      <ve-opt value="python" default>Python</ve-opt>
+      <ve-opt value="ts" note="same files, .ts; matches gbrain">TypeScript</ve-opt>
+    </ve-ask>
+    <ve-claim evidence="guess" check="Step 0 spike: one SDK run with an allowlist, a blocking hook, and a cost figure in its result.">
+      <p>The Agent SDK gives tool allowlists, hooks and cost per run without extra code.</p>
+    </ve-claim>
+  </ve-claim>
+
+  <ve-claim check="factory submit 'add a health endpoint' on the sample ends with a merged commit, a passing QA run, and every handoff in the status table.">
+    <p>A small change goes from your command to merged code on the sample app.</p>
+    <ve-code title="The smallest working factory" lang="text">
+<script type="text/plain">
+Intake > Requirement Analyst > Tech Lead > Builder (python) > Code Reviewer > QA (local stage) > merge
+          App Knowledge answers every agent
+          Market Research, Vision, Security, Design, Release come in step 4
+</script>
+    </ve-code>
+    <ve-ask id="sample" q="What sample project is every step proven on?">
+      <ve-opt value="tiny" default note="known, small, made for testing">A tiny API and web app in this repo</ve-opt>
+      <ve-opt value="oss" note="realistic, but slower and less controlled">An existing open-source app</ve-opt>
+    </ve-ask>
+    <ve-ask id="door" q="How do you talk to the first version?">
+      <ve-opt value="cli" default note="board arrives in step 4">A factory CLI</ve-opt>
+      <ve-opt value="board" changed="2" note="slower to first run">The GitHub board from the start</ve-opt>
+    </ve-ask>
+    <ve-claim check="Bootstrap on the sample, then 10 questions answered, each with a file or commit cited.">
+      <p>App Knowledge bootstraps the sample and answers with a cited source.</p>
+    </ve-claim>
+    <ve-claim check="A reviewer set to always reject stops at round 3 and the question shows in factory status.">
+      <p>Loops stop at 3 rounds and the question reaches you.</p>
+    </ve-claim>
+    <ve-claim check="A slice with one failing QA case does not merge.">
+      <p>Nothing merges until the slice passes the local QA stage.</p>
+    </ve-claim>
+  </ve-claim>
+
+  <ve-claim check="Each step below has its own check run on the sample app.">
+    <p>Then each remaining stage is added and proven on the same sample.</p>
+    <div class="ve-table"><table>
+      <thead><tr><th>Step</th><th>Adds</th><th>Proven when</th></tr></thead>
+      <tbody>
+        <tr><td>4.1</td><td>GitHub front door: cards, Waiting on you, ratings</td><td>a 👎 on a handoff comment lands in the feedback table</td></tr>
+        <tr><td>4.2</td><td>Market Research, Vision Reviewer, Security touchpoint 1, Company Knowledge</td><td>a raw idea returns a sourced, dated brief and a vision verdict</td></tr>
+        <tr><td>4.3</td><td>Solution and design tracks, trust gate</td><td>a feature gets a design, screens and a threat model before build</td></tr>
+        <tr><td>4.4</td><td>More stacks: web, iOS, Android, infrastructure, AI evals; deployed QA stage</td><td>the sample's web app passes a browser QA run</td></tr>
+        <tr><td>4.5</td><td>Bug Investigator, Release Manager, Release Watcher, connectors</td><td>a planted bug comes back with a failing test and a fix</td></tr>
+        <tr><td>4.6</td><td>Product Strategist and the foundation path</td><td>an idea produces a new sample's repos and config</td></tr>
+        <tr><td>4.7</td><td>Several features at once, budgets, Coach, agent switches</td><td>two features touching one file are ordered; a full budget pauses its item</td></tr>
+      </tbody>
+    </table></div>
+  </ve-claim>
+
+  <ve-claim aux="shared">
+    <p>Shared: one Postgres holds App Knowledge and the factory's own schema.</p>
+    <ve-code title="pipeline/status.sql · sketch" lang="sql">
+<script type="text/plain">
+CREATE SCHEMA factory;
+CREATE TABLE factory.items    (id, type, stage, priority, rounds, cost, created_at);
+CREATE TABLE factory.runs     (id, item_id, agent, model, instructions_version, tokens, cost, started_at, ended_at);
+CREATE TABLE factory.handoffs (id, item_id, from_agent, to_agent, verdict, file, created_at);
+CREATE TABLE factory.feedback (id, handoff_id, rating, note, signal, created_at);
+</script>
+    </ve-code>
+    <ve-ask id="handoff" q="Where do agents put their work for the next agent?">
+      <ve-opt value="both" default note="readable, versioned files; state in the table">Files in work/item, state in the table</ve-opt>
+      <ve-opt value="table" note="one place, but harder to read and review">Everything in the table</ve-opt>
+    </ve-ask>
+  </ve-claim>
+
+  <ve-claim aux="scope">
+    <p>Not in this plan: Pranik, a dashboard, real budget figures.</p>
+    <ul>
+      <li>Pranik joins later as an ordinary project, with its own config and a Bootstrap run.</li>
+      <li>The dashboard waits until GitHub falls short in real use.</li>
+      <li>Budget figures come from the cost of real runs on the sample.</li>
+    </ul>
+  </ve-claim>
+
+</ve-plan>
+
+</body>
+</html>
