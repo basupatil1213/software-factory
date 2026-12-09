@@ -68,7 +68,13 @@ class Config:
     wip_limit: int
     root: Path
     per_run_budget: dict = field(default_factory=dict)
+    knowledge_url: str = ""
     warnings: list[str] = field(default_factory=list)
+
+    @property
+    def knowledge_home(self) -> Path:
+        """GBRAIN_HOME for this project's App Knowledge brain (kept out of git)."""
+        return self.root / ".factory"
 
     def budget_for(self, agent: str) -> float:
         return float(self.per_run_budget.get(agent, self.per_run_budget["default"]))
@@ -144,10 +150,13 @@ def load(path: str | Path) -> Config:
 
     per_run = {"default": 3, "builder": 5} | (((raw.get("budgets") or {}).get("per_run")) or {})
 
+    slug = "".join(ch if ch.isalnum() else "_" for ch in str(project).lower())
+    knowledge_url = (raw.get("knowledge") or {}).get("url") or f"postgresql://localhost:5433/ak_{slug}"
+
     if errors:
         raise ConfigError("\n".join(errors))
     return Config(project, repos, agents, models, qa_stages, max_rounds,
-                  int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, warnings)
+                  int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, warnings)
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:

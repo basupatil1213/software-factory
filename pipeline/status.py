@@ -21,3 +21,50 @@ def log_run(**row) -> int:
     vals = ", ".join(f"%({k})s" for k in row)
     with connect() as c:
         return c.execute(f"INSERT INTO factory.runs ({cols}) VALUES ({vals}) RETURNING id", row).fetchone()[0]
+
+
+def init_knowledge(url: str, home: Path) -> str:
+    """Create the App Knowledge database with pgvector and a project-local gbrain on it."""
+    import subprocess
+    from urllib.parse import urlparse
+
+    db = urlparse(url).path.lstrip("/")
+    admin = url.rsplit("/", 1)[0] + "/postgres"
+    with psycopg.connect(admin, autocommit=True) as c:
+        if not c.execute("SELECT 1 FROM pg_database WHERE datname=%s", (db,)).fetchone():
+            c.execute(f'CREATE DATABASE "{db}"')
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute("CREATE EXTENSION IF NOT EXISTS vector")
+    if (home / ".gbrain" / "config.json").exists():
+        return "exists"
+    home.mkdir(parents=True, exist_ok=True)
+    # ponytail: keyword search only; semantic search needs an embedding provider key.
+    subprocess.run(["gbrain", "init", "--url", url, "--no-embedding", "--non-interactive", "--db-only"],
+                   env=os.environ | {"GBRAIN_HOME": str(home)}, check=True, capture_output=True)
+    return "created"
+
+
+def create_item(item_id: str, type_: str, title: str, stage: str) -> None:
+    with connect() as c:
+        c.execute("INSERT INTO factory.items (id, type, title, stage) VALUES (%s, %s, %s, %s)",
+                  (item_id, type_, title, stage))
+
+
+def update_item(item_id: str, **fields) -> None:
+    sets = ", ".join(f"{k} = %({k})s" for k in fields)
+    with connect() as c:
+        c.execute(f"UPDATE factory.items SET {sets} WHERE id = %(id)s", fields | {"id": item_id})
+
+
+def handoff(item_id: str, from_agent: str, to_agent: str, verdict: str | None, file: str | None) -> None:
+    with connect() as c:
+        c.execute("INSERT INTO factory.handoffs (item_id, from_agent, to_agent, verdict, file) VALUES (%s, %s, %s, %s, %s)",
+                  (item_id, from_agent, to_agent, verdict, file))
+
+
+def items() -> list[tuple]:
+    with connect() as c:
+        return c.execute("""
+            SELECT i.id, i.type, i.stage, i.state, i.rounds, coalesce(sum(r.cost_usd), 0), i.title, i.question
+            FROM factory.items i LEFT JOIN factory.runs r ON r.item_id = i.id
+            GROUP BY i.id ORDER BY i.created_at""").fetchall()

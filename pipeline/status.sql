@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS factory.items (
   type        text NOT NULL,
   title       text NOT NULL,
   stage       text NOT NULL,
+  state       text NOT NULL DEFAULT 'running',   -- running, waiting, done, failed
+  question    text,                               -- set when waiting on you
   priority    int  NOT NULL DEFAULT 3,
   rounds      int  NOT NULL DEFAULT 0,
   created_at  timestamptz NOT NULL DEFAULT now()
