@@ -67,7 +67,11 @@ class Config:
     max_rounds: int
     wip_limit: int
     root: Path
+    per_run_budget: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+
+    def budget_for(self, agent: str) -> float:
+        return float(self.per_run_budget.get(agent, self.per_run_budget["default"]))
 
     def model_for(self, agent: str, stack: str | None = None) -> str:
         if stack and stack in self.models.get("builders", {}):
@@ -138,10 +142,12 @@ def load(path: str | Path) -> Config:
     stages = ((raw.get("qa") or {}).get("stages")) or [{"name": "local"}]
     qa_stages = [s["name"] if isinstance(s, dict) else str(s) for s in stages]
 
+    per_run = {"default": 3, "builder": 5} | (((raw.get("budgets") or {}).get("per_run")) or {})
+
     if errors:
         raise ConfigError("\n".join(errors))
     return Config(project, repos, agents, models, qa_stages, max_rounds,
-                  int(raw.get("wip_limit", 3)), path.parent, warnings)
+                  int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, warnings)
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:
