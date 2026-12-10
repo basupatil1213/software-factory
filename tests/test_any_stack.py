@@ -145,9 +145,9 @@ def test_agents_do_not_see_secret_looking_variables():
 def test_a_pr_item_starts_from_the_remotes_latest_base(tmp_path, monkeypatch):
     cfg, repo, bare = remote_project(tmp_path, "branch", monkeypatch)
     other = tmp_path / "other"
-    subprocess.run(["git", "clone", "-q", str(bare), str(other)], check=True)
+    subprocess.run(["git", "clone", "-q", "-b", "main", str(bare), str(other)], check=True)
     (other / "teammate.py").write_text("t = 1\n")
-    for args in (["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "teammate"], ["push", "-q"]):
+    for args in (["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "teammate"], ["push", "-q", "origin", "HEAD:main"]):
         subprocess.run(["git", "-C", str(other), *args], check=True)
     item = asyncio.run(stages.Pipeline(cfg, scripted()).submit("x"))
     files = subprocess.run(["git", "-C", str(bare), "ls-tree", "-r", "--name-only", f"factory/{item}"],
