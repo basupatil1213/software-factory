@@ -257,8 +257,15 @@ class Pipeline:
             status.update_item(item, state="interrupted", question=f"{status.INTERRUPTED} ({e})"[:500])
             self._say(item, f"**Interrupted.** {e}. It carries on with resume or the next sync.",
                       "**Interrupted.** It carries on with resume or the next sync.")
-        except Exception as e:  # Failed, or anything unexpected: the item must not stay "running"
-            reason = str(e) if isinstance(e, Failed) else f"{type(e).__name__}: {e}"
+        except Exception as e:
+            if not isinstance(e, Failed):  # a crash (SDK, network, a bug here): keep the work, resume carries on
+                reason = f"{type(e).__name__}: {e}"
+                status.update_item(item, state="interrupted", question=f"{status.INTERRUPTED} ({reason})"[:500])
+                self._say(item, f"**Interrupted** by an error: {reason}. Resume carries on from the last finished step.",
+                          "**Interrupted** by an error. Resume carries on from the last finished step.")
+                self._notify(item, "Interrupted", reason)
+                return
+            reason = str(e)
             status.update_item(item, stage="Failed", state="failed", question=reason[:500])
             self._stage(item, "Failed")
             self._say(item, f"**Failed.** {reason}", "**Failed.** The reason is in `factory status`.")

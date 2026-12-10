@@ -181,6 +181,9 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         max_turns=getattr(cfg.agents.get(agent), "max_turns", None) or spec.get("max_turns", 30),
         max_budget_usd=cfg.budget_for(agent),
         setting_sources=[], strict_mcp_config=True,
+        # One message can carry a whole tool result: a long test log or an edit to a big generated file.
+        # The SDK's 1 MB default failed the item outright.
+        max_buffer_size=64 * 1024 * 1024,
         env=hidden_env() | ISOLATION_ENV | sandbox.cache_env(cache) | {"GBRAIN_HOME": str(cfg.knowledge_home)} |
             ({"DOCKER_HOST": f"unix://{s}"} if cfg.docker and (s := sandbox.docker_socket()) else {}),
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]},

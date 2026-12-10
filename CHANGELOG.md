@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Crashes no longer lose work:** an unexpected error (the agent SDK, the network, a bug in the factory) now leaves the item interrupted with its worktree, and `factory resume` carries on from the last finished step. Only a deliberate failure fails it.
+- **Large tool output:** the agent message limit is 64 MB, not the SDK's 1 MB; an edit to a big generated file or a long test log crashed the item.
 - **Claude plans:** with a plan sign-in instead of an API key, budgets no longer stop agents and the dashboard hides dollar figures, which are only API-equivalent estimates there.
 - **Dashboard:** the current step in the progress bar was drawn as a large blob, because it shared a class name with the "working now" box.
 - **Interrupted too early:** a new item was written as running before its process was recorded, so a dashboard polling in that moment marked it interrupted. Items now record their process and machine when created.

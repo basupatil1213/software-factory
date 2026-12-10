@@ -145,17 +145,22 @@ def test_merge_conflict_fails_and_leaves_your_checkout_clean(tmp_path):
     assert subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True).stdout == ""
 
 
-def test_unexpected_error_marks_failed_and_removes_the_worktree(tmp_path):
+def test_an_unexpected_error_interrupts_and_resume_carries_on(tmp_path):
     cfg, repo = project(tmp_path)
+    down = {"qa": True}
 
     async def run(cfg_, item, agent, prompt, **kw):
-        if agent == "qa":
+        if down.get(agent):
             raise RuntimeError("model API down")
         return await scripted()(cfg_, item, agent, prompt, **kw)
 
-    item = asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
-    assert item_row(item)[3] == "failed"
-    assert not (cfg.root / "work" / item / "worktree").exists()
+    pipe = stages.Pipeline(cfg, run)
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    assert item_row(item)[3] == "interrupted" and "model API down" in status.item(item)["question"]
+    assert (cfg.root / "work" / item / "worktree").exists()  # the work so far is kept
+    down["qa"] = False
+    asyncio.run(pipe.resume(item))
+    assert status.item(item)["state"] == "done" and merged(repo)
 
 
 # Step 4.2: vision, research and security around the requirement.
