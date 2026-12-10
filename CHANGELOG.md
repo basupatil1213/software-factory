@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Dashboard layout:** requests in a list on the left (30%), the agent team in a ring on the right (70%); a picked request opens on the right with Overview, live work, Documents, and Time and cost tabs, and stays picked across a reload. Fraunces and Figtree type. A footer credits the author and links the source and the contributing guide. Phones get one pane at a time.
 - **Dashboard: live work, teammates and search.** Each agent's summarised thinking, messages and tool use stream to the item's `live.jsonl`, and the side panel shows them live, with a search and a filter per agent. Cards show who asked (git name and GitHub login, kept in the new `factory.people` table). The hand-offs show who passed the work to whom, with each agent's note. One search box finds requests by title, request text, agent or teammate. The dashboard applies new status tables on start; run `factory init` after upgrading if you submit before opening it.
 - **Dashboard redesign:** one card per request, with what was asked, its status, the agent at work and a line for each agent who worked on it. Every agent has a name, a role and a drawn face; the team strip at the top lifts whoever is working now. Each request opens into its story, time and cost per agent, and rendered documents (sanitised).
 - **Fixed:** with `finish: branch` or `pr`, the code reviewer's diff was taken against your local base, so when it was behind the remote, teammates' merged work showed up as part of the change. The diff now starts where the item started.
