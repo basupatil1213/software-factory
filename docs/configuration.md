@@ -258,3 +258,4 @@ How many items may run at once. Read but not enforced yet.
 |---|---|
 | `ANTHROPIC_API_KEY` | Claude access for the agents. Without it, agents use your Claude Code sign-in |
 | `FACTORY_DATABASE_URL` | The status database; overrides `team.database` |
+| `FACTORY_GH_ACCOUNT` | Your gh login for pushes and pull requests; overrides `finish.account`, so a team can share one config |

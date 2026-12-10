@@ -70,6 +70,13 @@ def test_java_gets_maven_hosts_and_finish_and_docker_are_read(tmp_path):
     assert any("whole machine" in w for w in cfg.warnings)
 
 
+def test_each_person_can_open_pull_requests_as_themselves(tmp_path, monkeypatch):
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\nfinish: {mode: pr, account: someone}\n")
+    monkeypatch.setenv("FACTORY_GH_ACCOUNT", "me")
+    assert config.load(tmp_path / "factory.yaml").finish["account"] == "me"
+
+
 def test_finish_mode_must_be_known(tmp_path):
     (tmp_path / "factory.yaml").write_text(
         "project: t\nrepos:\n  - {name: a, path: ., stack: java, test: 'true'}\nfinish: {mode: ship}\n")

@@ -39,6 +39,8 @@ finish: { mode: pr }      # merge | branch | pr
 
 Show the user the file before saving it. Never put a secret in it: the factory reads secrets from the environment.
 
+In a shared team config, leave out `finish.account`. A person with more than one gh login sets their own with `export FACTORY_GH_ACCOUNT=<their login>`.
+
 ## 3. Check the machine
 
 ```

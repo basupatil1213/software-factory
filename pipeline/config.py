@@ -1,4 +1,5 @@
 """Load and check a project's factory.yaml, and work out the path each work type takes."""
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -234,7 +235,9 @@ def load(path: str | Path) -> Config:
                             ("" if s in STACK_DOMAINS else " Package hosts it needs go under sandbox.allowed_domains."))
     fin = raw.get("finish") or {}
     finish = {"mode": fin.get("mode", "merge"), "remote": fin.get("remote", "origin"),
-              "account": fin.get("account") or (raw.get("front_door") or {}).get("account")}
+              # a shared config can't name one person's login, so each person may set their own
+              "account": os.environ.get("FACTORY_GH_ACCOUNT") or fin.get("account")
+                         or (raw.get("front_door") or {}).get("account")}
     if finish["mode"] not in FINISH:
         errors.append(f"finish.mode: {finish['mode']} is not one of {', '.join(FINISH)}")
 

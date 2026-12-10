@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`FACTORY_GH_ACCOUNT`:** each person's gh login for pushes and pull requests, so a team can share one `factory.yaml`.
 - **Install from the GitHub link:** `uv tool install git+https://github.com/basupatil1213/software-factory`. The agents, stacks and skills now ship inside the package, so an install outside a clone works.
 - **Claude Code plugin:** `/plugin install software-factory --marketplace basupatil1213/software-factory` adds a `factory` skill that installs the command, writes `factory.yaml` from your repos, runs `factory doctor`, and sends requests.
 - **Dashboard layout:** requests in a list on the left (30%), the agent team in a ring on the right (70%); a picked request opens on the right with Overview, live work, Documents, and Time and cost tabs, and stays picked across a reload. Fraunces and Figtree type. A footer credits the author and links the source and the contributing guide. Phones get one pane at a time. Each agent shows its model (the one it last ran on, else the config's): on its face in the ring, beside the agent at work, in the live feed, and per agent under Time and cost.
