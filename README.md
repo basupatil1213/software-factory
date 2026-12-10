@@ -32,7 +32,8 @@ It works for any project: you describe your repos and their test commands in one
 | GitHub Projects board and `/answer` comments | Built |
 | Team view across machines | Built |
 | Bug reports: root cause, a failing test proven to fail, then the fix | Built |
-| Security fix and tech debt requests | Intake sorts them; their paths are not built yet |
+| Security issues: triage, proven hole, fix, security check of the fix; nothing secret on the board | Built |
+| Tech debt requests | Intake sorts them; the path is not built yet |
 | Release, release watching, Product Strategist, Factory Coach | Designed, not built |
 
 Stacks with a builder: `python`, `web`, `ios`, `android`, `infrastructure`, `ai-evals`.
@@ -94,6 +95,8 @@ Agents talk to each other inside a stage. Plain Python moves work between stages
 
 **Bugs** take a shorter path. The Bug Investigator finds the root cause and writes a failing test; it never writes the fix. The pipeline runs that test on today's code in the sandbox, and it must fail there while the repo's other tests pass. Then a fix in one repo goes straight to its builder; a fix across repos goes to the Tech Lead first, and a security bug to the Security Reviewer. The failing test goes into the repo first and must not change: the builder makes it pass, and it lands with the fix as a regression test. A bug that damaged stored data, or whose cause is in the design, waits on you.
 
+**Security issues** go to the Security Reviewer first. It confirms the hole, rates it, lists what the fix must guarantee, and says what you must contain now (a key to rotate) and who must be told. Then the bug path runs, held to that list, and the Security Reviewer checks the finished fix before it can merge. Report one with `factory submit --security factory.yaml "..."`: its issue on the board says only "Security issue", and no step posts details there or to the team view. Never file a security issue as a public issue.
+
 **When an item waits on you**, it has one question. Answer it and the item carries on from where it stopped:
 
 ```bash
@@ -112,7 +115,7 @@ Or comment `/answer ...` on its issue; the next `factory sync` picks it up.
 | `factory check <config>` | Validates the config and prints each work type's path |
 | `factory init <config>` | Creates the status tables and the knowledge store |
 | `factory bootstrap <config>` | App Knowledge reads every repo and writes cited pages |
-| `factory submit <config> "<request>"` | Runs one request through the factory |
+| `factory submit [--security] <config> "<request>"` | Runs one request through the factory; `--security` keeps its details off the board |
 | `factory status <config>` | Lists items with stage, rounds, cost and open questions |
 | `factory answer <config> <item> "<text>"` | Answers a waiting item; it carries on |
 | `factory resume <config> <item>` | Carries on an interrupted item |

@@ -15,6 +15,8 @@ You are given the bug report, Intake's card, and the project's repos with their 
 4. **Propose the fix:** the one place every affected path shares, the options, and the risk of each.
 5. **Say how it got through:** which stage should have caught it, and why it did not.
 
+For a security issue you are given the Security Reviewer's brief: read it first. Your failing test shows the hole against the code in the repo only: no live system, no real data, no outside network.
+
 You get no member data. If the report doesn't say enough to find the cause, ask for the one detail you need.
 
 A line starting "Owner's answer" is the product owner's decision on an earlier question. Follow it, and say that you did.

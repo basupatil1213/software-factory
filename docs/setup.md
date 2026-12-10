@@ -114,6 +114,8 @@ front_door:
 
 `factory sync factory.yaml` picks up issues labelled `factory`, runs them, and reads `/answer ...` comments. Run it on a schedule (cron, or a CI job). The first sync creates the label and the Stage field. If the field already exists, it prints the options to add by hand, because GitHub's API would clear every card's stage. In the project's UI, group the board by Stage.
 
+Never file a security hole as an issue on a public board. Report it with `factory submit --security factory.yaml "..."`: the board gets an issue that says only "Security issue", and the details stay on your machine.
+
 ## 7. A team
 
 Everyone runs their own factory on their own machine, against their own checkouts. To see each other's work, point everyone at one status database:

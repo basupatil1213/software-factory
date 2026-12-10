@@ -72,7 +72,12 @@ class Pipeline:
         status.update_item(item, stage=stage, **fields)
         self._board(item, "stage", stage)
 
-    def _say(self, item: str, text: str) -> int | None:
+    def _say(self, item: str, text: str, public: str | None = None) -> int | None:
+        """A comment on the item's issue. A security item's details stay off the board: it posts `public`, if any."""
+        if self._load(item).get("quiet"):
+            if not public:
+                return None
+            text = public
         return self._board(item, "comment", text)
 
     def _board(self, item: str, call: str, *args):
@@ -94,8 +99,10 @@ class Pipeline:
         text = res.get("text") or ""
         path.write_text(text)
         verdict_, rel = verdict(text) or field(text, "TYPE"), str(path.relative_to(self.cfg.root))
-        hid = status.handoff(item, agent, to, verdict_, rel, summary(text))
-        if comment := self._say(item, gh_board.handoff_comment(agent, to, verdict_, rel, text)):
+        quiet = self._load(item).get("quiet")
+        hid = status.handoff(item, agent, to, verdict_, rel, None if quiet else summary(text))
+        if comment := self._say(item, gh_board.handoff_comment(agent, to, verdict_, rel, text),
+                                f"**{agent} → {to}**" + (f" · `{verdict_}`" if verdict_ else "")):
             status.set_comment(hid, comment)
         if res["status"] == "timeout":
             raise Interrupted(f"{agent}: {res.get('error')}")
@@ -135,31 +142,37 @@ class Pipeline:
         if kind == "build":
             return self._build(item, st["title"], _slice(st, self.cfg.root / "work" / item / "worktree")["repos"],
                                st["req_docs"], guidance=note, plan=st.get("plan"), seed=st.get("seed"))
+        if kind == "diagnose":  # a security issue past its triage
+            return self._bug(item, st["title"], f"{st['request']}\n\n{note}".strip(), st["card"])
         if kind == "fix":  # the bug is diagnosed and its failing test proven
             return self._fix(item, note)
         if kind == "solution":  # approved tracks are kept; the rest runs again with the answer
             return self._design_plan_build(item, st["title"], f"{st['docs']}\n\n{note}".strip())
         return self._feature(item, f"{st.get('request') or status.item(item)['title']}\n\n{note}".strip())
 
-    async def submit(self, request: str, issue: int | None = None) -> str | None:
+    async def submit(self, request: str, issue: int | None = None, security: bool = False) -> str | None:
         """Run a request. With a board, it gets an issue and card (or uses the issue it came from).
         None if that issue already has an item."""
         item = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}"
-        if not status.create_item(item, "new", request[:80], "Intake", issue, self.owner, self.cfg.project):
+        if not status.create_item(item, "new", "Security issue" if security else request[:80], "Intake", issue,
+                                  self.owner, self.cfg.project):
             return None
         (self.cfg.root / "work" / item).mkdir(parents=True, exist_ok=True)
+        if security:
+            self._save(item, quiet=True, security=True)
         if self.board:
             try:
                 if issue:
                     self.board.add(issue)
                 else:
-                    issue = self.board.open(request.splitlines()[0][:80], request)
+                    issue = (self.board.open("Security issue", f"Details are kept off the board. Item `{item}`.")
+                             if security else self.board.open(request.splitlines()[0][:80], request))
             except Exception as e:
                 print(f"warn board: no card for {item}: {type(e).__name__}: {getattr(e, 'stderr', '') or e}".strip())
             if issue:
                 self.issues[item] = issue
                 status.update_item(item, issue=issue)
-                self._say(item, f"Factory item `{item}` started.")
+                self._say(item, f"Factory item `{item}` started.", f"Factory item `{item}` started.")
                 self._board(item, "stage", "Intake")
         self._save(item, request=request)
         self._begin(item, "feature", "")
@@ -177,12 +190,12 @@ class Pipeline:
         if row["state"] == "interrupted" and not answer and st.get("entry"):
             kind, note = st["entry"]["kind"], st["entry"]["note"]  # replay the same run; finished steps are reused
         else:
-            kind = st.get("phase") if st.get("phase") in ("merge", "build", "solution", "fix") else "feature"
+            kind = st.get("phase") if st.get("phase") in ("merge", "build", "solution", "fix", "diagnose") else "feature"
             note = f"Owner's answer to \"{row['question']}\": {answer}" if answer else ""
             self._begin(item, kind, note)
         work = self._entry(item, kind, note)
         status.update_item(item, state="running", question=None)
-        self._say(item, f"Resumed with your answer: {answer}" if answer else "Resumed after an interruption.")
+        self._say(item, f"Resumed with your answer: {answer}" if answer else "Resumed after an interruption.", "Resumed.")
         await self._run(item, work)
 
     def _save(self, item: str, **fields) -> None:
@@ -199,18 +212,20 @@ class Pipeline:
         try:
             await work
             self._stage(item, "Done", state="done")
-            self._say(item, "Merged. Done.")
+            self._say(item, "Merged. Done.", "Merged. Done.")
         except Waiting as w:
             self._stage(item, "Waiting on you", state="waiting", question=str(w))
-            self._say(item, f"**Waiting on you.** {w}")
+            self._say(item, f"**Waiting on you.** {w}",
+                      "**Waiting on you.** The question is in `factory status`: security details stay off the board.")
         except Interrupted as e:  # keep the worktree and the saved place; resume carries on
             status.update_item(item, state="interrupted", question=f"{status.INTERRUPTED} ({e})"[:500])
-            self._say(item, f"**Interrupted.** {e}. It carries on with resume or the next sync.")
+            self._say(item, f"**Interrupted.** {e}. It carries on with resume or the next sync.",
+                      "**Interrupted.** It carries on with resume or the next sync.")
         except Exception as e:  # Failed, or anything unexpected: the item must not stay "running"
             reason = str(e) if isinstance(e, Failed) else f"{type(e).__name__}: {e}"
             status.update_item(item, stage="Failed", state="failed", question=reason[:500])
             self._stage(item, "Failed")
-            self._say(item, f"**Failed.** {reason}")
+            self._say(item, f"**Failed.** {reason}", "**Failed.** The reason is in `factory status`.")
             for repo, wt in self.worktrees.pop(item, []):  # keep the branches for a look; drop the checkouts
                 subprocess.run([*SAFE_GIT, "-C", str(repo), "worktree", "remove", "--force", str(wt)], capture_output=True)
 
@@ -221,10 +236,19 @@ class Pipeline:
                                f"yet):\n{repos}\n\nWork in flight now, yours and your team's:\n"
                                f"{status.team_text(self.cfg.project, skip=item)}", "requirement-analyst")
         kind, title = (field(card, "TYPE") or "").lower(), field(card, "TITLE") or request[:60]
-        status.update_item(item, type=kind or "unknown", title=title)
+        if self._load(item).get("security"):
+            kind = "security"
+        if kind == "security" and not self._load(item).get("quiet"):
+            self._save(item, quiet=True)
+            if self.issues.get(item):
+                print(f"warn {item} is a security issue and its report is on issue #{self.issues[item]}: "
+                      "consider hiding it. Next time use: factory submit --security")
+        status.update_item(item, type=kind or "unknown", title="Security issue" if kind == "security" else title)
         for name in ("MISSING", "DUPLICATE"):
             if not empty(v := field(card, name)):
                 raise Waiting(f"Intake: {name.lower()}: {v}")
+        if kind == "security":
+            return await self._security(item, title, request, card)
         if kind == "bug":
             return await self._bug(item, title, request, card)
         if kind not in BUILDABLE:
@@ -283,6 +307,26 @@ class Pipeline:
     async def _design_plan_build(self, item: str, title: str, docs: str) -> None:
         await self._plan_and_build(item, title, await self._solution_and_design(item, docs))
 
+    async def _security(self, item: str, title: str, request: str, card: str) -> None:
+        """A reported hole: the Security Reviewer first, then the bug path held to its brief."""
+        work = self.cfg.root / "work" / item
+        repos = "\n".join(f"- {r['name']} ({r['stack']}) at {self.cfg.root / r['path']}" for r in self.cfg.repos)
+        self._stage(item, "Trust")
+        brief = await self.step(item, "security-reviewer", f"Security issue.\nReport:\n{request}\n\n"
+                                f"Intake card:\n{card}\n\nRepos:\n{repos}", "bug-investigator", "-triage")
+        path = work / "security-reviewer-triage.md"
+        self._save(item, phase="diagnose", title=title, request=request, card=card, security_brief=str(path))
+        v = verdict(brief)
+        if v == "none":
+            raise Waiting(f"The Security Reviewer finds no real risk. Why: work/{item}/{path.name}. "
+                          "Answer to fix it anyway, or stop.")
+        if v == "contain":
+            raise Waiting(f"Contain this now, before the fix: the steps are under \"Contain now\" in "
+                          f"work/{item}/{path.name}. Answer once they are done, and the fix starts.")
+        if v != "confirmed":
+            raise Waiting(f"The security triage gave no verdict. Read work/{item}/{path.name}, then answer.")
+        await self._bug(item, title, request, card)
+
     async def _bug(self, item: str, title: str, request: str, card: str) -> None:
         """Diagnose: root cause and a failing test, proven to fail on today's code. Then the fix."""
         work, known = self.cfg.root / "work" / item, {r["name"]: r for r in self.cfg.repos}
@@ -293,7 +337,9 @@ class Pipeline:
         note = ""
         for _ in range(self.cfg.max_rounds):
             r = f"-r{self._next(item, 'bug-investigator')}"
-            prompt = (f"Bug report:\n{request}\n\nIntake card:\n{card}\n\nRepos:\n{repos}\n"
+            brief = self._load(item).get("security_brief")
+            prompt = (f"Bug report:\n{request}\n\nIntake card:\n{card}\n\nRepos:\n{repos}\n" +
+                      (f"Security brief, read it first: {brief}\n" if brief else "") +
                       f"Failing-test folder (empty; write the test again each round): {tests}\n"
                       f"Run git in a repo as git -C <repo path> ...{note}")
             if not self._finished(item, "bug-investigator", prompt, r):  # every file in it lands in the repo
@@ -366,7 +412,9 @@ class Pipeline:
         if note:
             docs += f"\n{note}"
         diag = Path(st["diagnosis"]).read_text()
-        if (field(diag, "SECURITY") or "no").lower().startswith("yes") and self._on("security-reviewer"):
+        if st.get("security_brief"):
+            docs += f"\nSecurity requirements (must also be met): {st['security_brief']}, \"The fix must guarantee\""
+        elif (field(diag, "SECURITY") or "no").lower().startswith("yes") and self._on("security-reviewer"):
             self._stage(item, "Trust")
             sec = await self.step(item, "security-reviewer", f"Requirement check. This is a security bug.\n{docs}",
                                   "builder", "-bug")
@@ -548,6 +596,11 @@ class Pipeline:
         review = await self.step(item, "code-reviewer", f"{part}{docs}\nDiff: {diff}", "pipeline", r, worktree=wt)
         if verdict(review) != "approve":
             return review, f"code-reviewer{r}.md"
+        if brief := self._load(item).get("security_brief"):
+            check = await self.step(item, "security-reviewer", f"Fix check.\n{part}Security brief: {brief}\n{docs}\n"
+                                    f"Diff: {diff}", "pipeline", f"-fix{r}", worktree=wt)
+            if verdict(check) != "approve":
+                return check, f"security-reviewer-fix{r}.md"
         if "Follow-ups:" in review:  # design gaps and polish the reviewer chose not to block on
             later = review.split("Follow-ups:", 1)[1].strip()
             self._save(item, follow_ups=self._load(item).get("follow_ups", {}) | {repo["name"]: later})

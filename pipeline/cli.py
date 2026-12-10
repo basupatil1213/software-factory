@@ -140,6 +140,9 @@ def main() -> None:
         s.add_argument("text")
         if name == "ask":
             s.add_argument("--team", action="store_true", help="also answer from what the team is working on")
+        if name == "submit":
+            s.add_argument("--security", action="store_true",
+                           help="a security issue: its details stay off the board, and it takes the security path")
     s = sub.add_parser("team", help="what everyone on the team is working on")
     s.add_argument("config")
     s.add_argument("--all", action="store_true", help="include finished and failed items")
@@ -187,7 +190,7 @@ def main() -> None:
         board = make_board(cfg)
         if board:
             board.setup()
-        item = asyncio.run(stages.Pipeline(cfg, board=board).submit(a.text))
+        item = asyncio.run(stages.Pipeline(cfg, board=board).submit(a.text, security=a.security))
         show(cfg)
         print(f"\nitem {item}: documents in {cfg.root / 'work' / item}")
 

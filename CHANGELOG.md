@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Security path:** the Security Reviewer triages a reported hole first (confirmed, contain or none: severity, exposure, what the fix must guarantee, who must be told). The bug path then proves and fixes it, and the Security Reviewer checks the fix before it merges. `factory submit --security` opens a neutral issue; a security item posts only step names to the board and nothing to the team view.
 - **Bug path:** Intake sends bugs to the Bug Investigator, which finds the root cause and writes a failing test. The pipeline proves the test fails on today's code, then the fix builds with the test in place and unchangeable. Security bugs get the Security Reviewer first; fixes across repos get the Tech Lead; damaged data and design flaws wait on you.
 
 ## 0.1.0 (2026-12-10)

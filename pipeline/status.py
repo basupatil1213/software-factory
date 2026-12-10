@@ -161,7 +161,7 @@ def interrupted() -> list[str]:
 def team(project: str, open_only: bool = True) -> list[dict]:
     """Everyone's items in this project, newest first, each with its last few handoff summaries."""
     with connect() as c:
-        cur = c.execute(f"""SELECT id, owner, title, stage, state, question, created_at FROM factory.items
+        cur = c.execute(f"""SELECT id, owner, title, stage, state, question, type, created_at FROM factory.items
                             WHERE project = %s {"AND state NOT IN ('done', 'failed')" if open_only else ""}
                             ORDER BY created_at DESC LIMIT 100""", (project,))
         rows = [dict(zip([d.name for d in cur.description], r)) for r in cur.fetchall()]
@@ -178,8 +178,8 @@ def team_text(project: str, open_only: bool = True, skip: str | None = None) -> 
         if r["id"] == skip:
             continue
         lines.append(f"- {r['title']} | {r['owner'] or 'unknown'} | {r['stage']}, {r['state']} | item {r['id']}")
-        if r["question"]:
-            lines.append(f"    waiting on: {r['question'][:200]}")
+        if r["question"]:  # a security item's question describes the hole
+            lines.append("    waiting on its owner" if r["type"] == "security" else f"    waiting on: {r['question'][:200]}")
         for agent, verdict, summary, at in r["recent"]:
             lines.append(f"    {at:%Y-%m-%d %H:%M} {agent}{f' ({verdict})' if verdict else ''}: {(summary or '')[:200]}")
     return "\n".join(lines) or "Nothing in flight."
