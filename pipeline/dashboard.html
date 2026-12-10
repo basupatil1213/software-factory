@@ -62,6 +62,39 @@ a{color:var(--ink)}
 .badge.ok{background:var(--ink);color:var(--accent)}
 .badge.back{background:#F59E4B;color:#fff}
 
+/* search and people */
+.find{display:flex;align-items:center;gap:10px;height:52px;padding:0 18px;border-radius:999px;background:var(--card);box-shadow:var(--shadow-card);margin:0 0 14px;max-width:640px}
+.find svg{flex:none;color:var(--ink-64)}
+.find input{flex:1;border:0;background:none;font:inherit;font-size:16px;color:var(--ink);outline:none;min-width:0}
+.find:focus-within{box-shadow:0 0 0 3px var(--ink),var(--shadow-card)}
+.people{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.person{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 5px;border-radius:999px;border:0;background:var(--quiet);font-weight:700;font-size:14px}
+.person small{font-weight:400;color:var(--ink-64)}
+.person[aria-pressed=true]{background:var(--ink);color:#fff}.person[aria-pressed=true] small{color:#C9CDBF}
+.av{width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;font:900 11px var(--font);color:var(--ink);flex:none}
+.owner{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:700}
+.owner small{font-weight:400;color:var(--ink-64);font-size:14px}
+.found{color:var(--ink-64);font-size:15px;margin:-4px 0 14px}
+.found button{border:0;background:none;font-weight:700;text-decoration:underline;padding:0 4px}
+.latest{display:block;margin-top:2px;color:var(--ink);font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62ch}
+.latest i{color:var(--ink-64)}
+
+/* live work */
+.feedtools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.feedtools input{flex:1 1 180px;height:38px;border:0;border-radius:999px;background:var(--quiet);padding:0 14px;font:inherit;font-size:14px;outline-offset:2px}
+.feedtools button{border:0;background:var(--quiet);border-radius:999px;height:34px;padding:0 12px 0 4px;display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:13px}
+.feedtools button .tile{width:26px;height:26px;border-radius:9px;box-shadow:none}
+.feedtools button[aria-pressed=true]{background:var(--ink);color:#fff}
+.feed{max-height:480px;overflow:auto;background:var(--ground);border-radius:18px;padding:8px 12px 12px;display:grid;gap:2px;align-content:start}
+.fh{display:flex;align-items:center;gap:10px;padding:12px 0 4px;font-size:14px}.fh b{font-weight:900}.fh small{color:var(--ink-64)}
+.fl{margin-left:44px;font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
+.fl.think{color:var(--ink-64);font-style:italic;border-left:3px solid var(--soft);padding:2px 0 2px 10px;margin-top:4px}
+.fl.say{background:#fff;border-radius:4px 16px 16px 16px;padding:8px 12px;margin-top:4px;white-space:pre-wrap;box-shadow:0 1px 0 rgba(22,24,15,.04)}
+.fl.tool{color:var(--ink-64);font-size:13.5px;padding:1px 0}.fl.tool code{font:12.5px ui-monospace,Menlo,monospace;color:var(--ink);background:rgba(22,24,15,.05);border-radius:6px;padding:1px 5px}
+.fl.clamp{display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.feed .none{color:var(--ink-64);font-size:14.5px;padding:10px 4px}
+.tl .sum{display:block;color:var(--ink);font-size:13.5px;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
 /* filters */
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px}
 .filters button{height:40px;padding:0 16px;border-radius:999px;border:0;background:transparent;font-weight:700;font-size:15px;color:var(--ink-64)}
@@ -170,12 +203,16 @@ textarea{width:100%;min-height:96px;font:inherit;font-size:15px;padding:12px 14p
     <p class="sub" id="subline"></p>
     <div class="team" id="team" aria-label="Your agents"></div>
   </section>
+  <label class="find"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2" fill="none"/><path d="m12.5 12.5 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input id="q" type="search" placeholder="Search requests, agents or teammates" aria-label="Search requests, agents or teammates" autocomplete="off"></label>
+  <div class="people" id="people" aria-label="Teammates"></div>
   <div class="filters" role="tablist" aria-label="Show">
     <button role="tab" data-f="all" aria-selected="true">Everything<b id="c-all"></b></button>
     <button role="tab" data-f="need" aria-selected="false">Needs you<b id="c-need"></b></button>
     <button role="tab" data-f="run" aria-selected="false">In progress<b id="c-run"></b></button>
     <button role="tab" data-f="done" aria-selected="false">Finished<b id="c-done"></b></button>
   </div>
+  <p class="found" id="found" hidden></p>
   <section class="list" id="list"></section>
 </main>
 
@@ -219,6 +256,7 @@ const STATE = {running: "In progress", interrupted: "Paused", waiting: "Needs yo
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
 let items = [], agentData = null, now = new Date(), filter = "all", sel = null, docOpen = null, readOpen = null, lastSig = null, md = null;
+let q = "", feed = {item: null, lines: [], next: 0, agent: null, q: ""};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const links = s => esc(s).replace(/https:\/\/[^\s,)]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
@@ -272,6 +310,44 @@ function face(agent, size = "", badge = "") {
       <path d="M27 43.5q5 4 10 0" stroke="${ink}" stroke-width="2" fill="none" stroke-linecap="round"/>${acc}</svg>${b}</span>`;
 }
 
+/* people: a name and GitHub login when known, else the git email */
+const personName = i => i.owner_name || (i.owner || "Someone").split("@")[0];
+const TINTS = ["--t-sleep", "--t-food", "--t-move", "--t-cal", "--t-lab", "--t-fam"];
+const avatar = i => { const n = personName(i), k = [...(i.owner || n)].reduce((a, c) => a + c.charCodeAt(0), 0);
+  return `<span class="av" style="background:var(${TINTS[k % 6]})" aria-hidden="true">${esc(n.split(/[\s._-]+/).map(w => w[0]).join("").slice(0, 2).toUpperCase())}</span>`; };
+const ownerTag = i => `<span class="owner">${avatar(i)}${esc(personName(i))}${i.owner_github ? ` <small>@${esc(i.owner_github)}</small>` : ""}</span>`;
+function haystack(i) {
+  const agents = [...(i.steps || []).map(s => s.agent), agentOf(i)].filter(Boolean)
+    .flatMap(a => [a, who(a).name, who(a).role]);
+  return [i.id, i.title, i.request, i.type, i.owner, i.owner_name, i.owner_github && "@" + i.owner_github, ...agents].join(" ").toLowerCase();
+}
+const matches = i => q.toLowerCase().split(/\s+/).filter(Boolean).every(w => haystack(i).includes(w));
+
+/* what an agent did, in words */
+const short = f => String(f || "").split("/").slice(-2).join("/");
+function toolWords(tool, text) {
+  let o = {}; try { o = JSON.parse(text); } catch {}
+  const c = v => `<code>${esc(String(v ?? "").slice(0, 140))}</code>`;
+  if (tool === "Read") return `Reading ${c(short(o.file_path))}`;
+  if (tool === "Write") return `Writing ${c(short(o.file_path))}`;
+  if (tool === "Edit" || tool === "MultiEdit") return `Editing ${c(short(o.file_path))}`;
+  if (tool === "Grep") return `Searching the code for ${c(o.pattern)}`;
+  if (tool === "Glob") return `Looking for files ${c(o.pattern)}`;
+  if (tool === "Bash") return `Running ${c(o.command)}`;
+  if (tool === "Skill") return `Loading the ${c(o.skill || o.command)} skill`;
+  if (tool === "WebSearch") return `Searching the web for ${c(o.query)}`;
+  if (tool === "WebFetch") return `Reading ${c(o.url)}`;
+  if (tool === "TodoWrite") return "Updating the to-do list";
+  if (tool.startsWith("mcp__knowledge")) return `Checking what we know about ${c(o.query || o.slug || tool.split("__").pop())}`;
+  if (tool.startsWith("mcp__browser")) return `Using the browser: ${esc(tool.split("__").pop().replace(/^browser_/, "").replace(/_/g, " "))}`;
+  return `Using ${c(tool)}`;
+}
+function lineWords(l) {
+  if (l.kind === "tool") return toolWords(l.tool, l.text);
+  const t = esc(l.text.replace(/\s+/g, " ").slice(0, 160));
+  return l.kind === "think" ? `<i>Thinking:</i> ${t}` : `<i>Says:</i> ${t}`;
+}
+
 function progress(i) {
   const at = stageOf(i);
   return `<div class="prog"><div class="segs" aria-hidden="true">${STAGES.map((_, k) =>
@@ -299,7 +375,8 @@ function nowLine(i) {
   if (!a) return `<div class="now"><p><b>Running the tests</b> on the change, in a sandbox with no network.</p></div>`;
   const p = who(a);
   return `<div class="now">${face(a, "sm", "on")}<p><b>${esc(p.name)}</b>, the ${esc(p.role.toLowerCase())}, ${esc(p.doing)}.
-    <small>Working for ${ago(i.step_since)} · round ${i.rounds}</small></p></div>`;
+    <small>Working for ${ago(i.step_since)} · round ${i.rounds}</small>
+    ${i.latest ? `<span class="latest">${lineWords(i.latest)}</span>` : ""}</p></div>`;
 }
 
 function job(i) {
@@ -308,7 +385,8 @@ function job(i) {
   return `<article class="job ${esc(i.state)}">
     <div class="top"><span class="kind" style="background:var(${tint})">${esc(kind)}</span>
       <span class="state ${esc(i.state)}"><i></i>${esc(STATE[i.state] || i.state)}</span>
-      <span class="meta">${money(i.cost)} · ${i.state === "done" ? "finished " + ago(i.last_at || i.created_at) + " ago" : "started " + ago(i.created_at) + " ago"}${i.mine ? "" : " · " + esc(i.owner)}</span></div>
+      ${ownerTag(i)}
+      <span class="meta">${money(i.cost)} · ${i.state === "done" ? "finished " + ago(i.last_at || i.created_at) + " ago" : "started " + ago(i.created_at) + " ago"}</span></div>
     <h2>${esc(i.title)}</h2>
     ${i.request ? `<p class="trigger"><b>Asked for</b>${esc(i.request)}</p>` : ""}
     ${nowLine(i)}
@@ -328,10 +406,19 @@ function render() {
   $("headline").textContent = need.length
     ? `${count(need.length)} ${need.length === 1 ? "thing needs" : "things need"} you.` + (run.length ? ` ${count(run.length)} more in progress.` : "")
     : run.length ? `${count(run.length)} ${run.length === 1 ? "thing" : "things"} in progress. Nothing needs you.` : "All quiet. Nothing in progress.";
-  const shown = {all: items, need, run, done}[filter].slice(0, 40);
-  $("list").innerHTML = shown.map(job).join("") || `<div class="empty">${{need: "Nothing is waiting on you.", run: "Nothing is in progress.",
-    done: "Nothing has finished yet.", all: "No requests yet. Send one with factory submit."}[filter]}</div>`;
-  team();
+  const hits = {all: items, need, run, done}[filter].filter(matches), shown = hits.slice(0, 40);
+  $("found").hidden = !q;
+  if (q) $("found").innerHTML = `${hits.length} ${hits.length === 1 ? "request matches" : "requests match"} <b>${esc(q)}</b>.<button id="clear">Clear</button>`;
+  $("list").innerHTML = shown.map(job).join("") || `<div class="empty">${q ? "Nothing matches that. Try a request, an agent's name or a teammate." :
+    {need: "Nothing is waiting on you.", run: "Nothing is in progress.", done: "Nothing has finished yet.", all: "No requests yet. Send one with factory submit."}[filter]}</div>`;
+  people(); team();
+}
+
+function people() {
+  const seen = new Map();
+  for (const i of items) { const k = i.owner || personName(i), x = seen.get(k) || {i, open: 0}; x.open += open(i); seen.set(k, x); }
+  $("people").innerHTML = seen.size < 2 && !q ? "" : [...seen.values()].map(({i, open: n}) => { const key = i.owner_github ? "@" + i.owner_github : personName(i);
+    return `<button class="person" data-q="${esc(key)}" aria-pressed="${q === key}">${avatar(i)}${esc(personName(i))}${i.owner_github ? ` <small>@${esc(i.owner_github)}</small>` : ""}<small>· ${n} open</small></button>`; }).join("");
 }
 
 function team() {
@@ -348,7 +435,7 @@ function team() {
     : "No one has worked in the last day.";
   $("team").classList.toggle("busy", Object.keys(busy).length > 0);
   $("team").innerHTML = names.map(a => { const p = who(a), b = busy[a];
-    return `<button class="mate ${b ? "" : "idle"}" ${b ? `data-id="${esc(b.id)}"` : "tabindex=\"-1\""} title="${esc(p.role + (b ? ", " + p.doing + ": " + b.title : ", not working right now"))}">
+    return `<button class="mate ${b ? "" : "idle"}" data-q="${esc(p.name)}" title="${esc("Show " + p.name + "'s work" + (b ? ". Now " + p.doing + ": " + b.title : ""))}">
       ${face(a, "", b ? "on" : "")}<span class="nm">${esc(p.name)}</span><span class="rl">${esc(p.role)}</span></button>`; }).join("");
 }
 
@@ -382,9 +469,13 @@ async function drawer() {
       ${i.mine ? `<label class="eyebrow" for="answer">Your answer</label><textarea id="answer" placeholder="A decision, guidance or a missing detail. Work carries on from where it stopped."></textarea>
       <div class="foot"><button class="btn primary" id="send">Send answer</button><button class="btn quiet" id="stop">Stop this request</button><span class="err" id="err" role="alert"></span></div>` : ""}</section>` : ""}
     ${i.request ? `<section><h3>What was asked</h3><p class="full">${esc(i.request)}</p></section>` : ""}
-    <section><h3>How it went</h3><p style="color:var(--ink-64);font-size:14px;margin:-4px 0 10px">Tap an agent to read what they wrote.</p><ol class="tl">${t.steps.filter(s => s.agent !== "pipeline").map(s => { const p = who(s.agent);
+    <section><h3>${i.step ? "Working live" : "How they worked"}</h3>
+      ${i.mine ? `<div class="feedtools" id="feedtools"></div><div class="feed" id="feed" aria-live="polite"></div>`
+        : `<p class="full">The live work stays on ${esc(personName(i))}'s machine. Each agent's note is in the conversation below.</p>`}</section>
+    <section><h3>How they handed it on</h3><p style="color:var(--ink-64);font-size:14px;margin:-4px 0 10px">Each agent passes the work to the next. Tap one to read what they wrote.</p><ol class="tl">${t.steps.filter(s => s.agent !== "pipeline").map(s => { const p = who(s.agent);
       const inner = `${face(s.agent, "xs", sentBack(s.verdict) ? "back" : "ok")}
-        <div><b>${esc(p.name)}</b> <span style="color:var(--ink-64)">· ${esc(p.role)}</span><small>${esc(said(s.verdict))} · ${new Date(s.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}</small></div>`;
+        <div><b>${esc(p.name)}</b> <span style="color:var(--ink-64)">· ${esc(p.role)}</span><small>${esc(said(s.verdict))}${s.to && s.to !== "pipeline" && s.to !== "done" ? `, then to ${esc(who(s.to).name)}` : ""} · ${new Date(s.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}</small>
+        ${s.summary ? `<span class="sum">${esc(s.summary)}</span>` : ""}</div>`;
       return s.file ? `<li data-step="${esc(s.file)}"><button class="row" data-read="${esc(s.file)}" aria-expanded="false">${inner}
           <span class="chev" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></span></button><div class="slot"></div></li>`
         : `<li><div class="row">${inner}<span></span></div></li>`; }).join("") || "<li>Nothing yet.</li>"}</ol></section>
@@ -393,6 +484,40 @@ async function drawer() {
     <section><h3>Documents</h3><div class="docs">${t.docs.map(d => `<button data-doc="${esc(d)}" class="${d === docOpen ? "on" : ""}">${esc(d.replace(/\.(md|log|txt|json)$/, "").replace(/-r(\d+)$/, ", round $1").replace(/-/g, " "))}</button>`).join("") || `<span style="color:var(--ink-64)">None yet.</span>`}</div><div id="doc"></div></section>`;
   if (docOpen) showDoc(docOpen, false);
   if (readOpen) read(readOpen, false, true);
+  drawFeed(true);
+}
+
+/* live work: what each agent thinks, says and does, streamed from its feed */
+async function loadFeed() {
+  if (!sel || !$("feed")) return;
+  if (feed.item !== sel) feed = {item: sel, lines: [], next: 0, agent: null, q: ""};
+  const item = sel;
+  try { const r = await (await fetch(`/api/live/${encodeURIComponent(item)}?after=${feed.next}`)).json();
+    if (feed.item !== item) return;
+    feed.next = r.next; if (r.lines.length || !feed.drawn) { feed.lines.push(...r.lines); drawFeed(); } } catch {}
+}
+function drawFeed(tools = false) {
+  const el = $("feed"); if (!el || feed.item !== sel) return;
+  const agents = [...new Set(feed.lines.map(l => l.agent))];
+  if (tools || agents.length !== feed.agents) {
+    feed.agents = agents.length;
+    $("feedtools").innerHTML = `<input id="fq" type="search" placeholder="Search this work" aria-label="Search this work" value="${esc(feed.q)}">` +
+      agents.map(a => `<button data-fa="${esc(a)}" aria-pressed="${feed.agent === a}">${face(a, "xs")}${esc(who(a).name)}</button>`).join("");
+  }
+  const words = feed.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = feed.lines.filter(l => (!feed.agent || l.agent === feed.agent) &&
+    words.every(w => (l.text + " " + (l.tool || "") + " " + who(l.agent).name).toLowerCase().includes(w)));
+  const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  let prev = null;
+  el.innerHTML = shown.slice(-400).map(l => {
+    const head = l.agent !== prev ? `<div class="fh">${face(l.agent, "xs")}<b>${esc(who(l.agent).name)}</b><small>${esc(who(l.agent).role)} · ${new Date(l.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}</small></div>` : "";
+    prev = l.agent;
+    const long = l.kind !== "tool" && l.text.length > 360;
+    return head + (l.kind === "tool" ? `<div class="fl tool">${toolWords(l.tool, l.text)}</div>`
+      : `<div class="fl ${l.kind} ${long ? "clamp" : ""}" ${long ? 'title="Tap to read all"' : ""}>${esc(l.text)}</div>`);
+  }).join("") || `<p class="none">${feed.lines.length ? "Nothing matches." : "Nothing recorded yet. Agents write here as they think and work."}</p>`;
+  if (stick || !feed.drawn) el.scrollTop = el.scrollHeight;
+  feed.drawn = true;
 }
 async function render_md(el, name, text) {
   if (md && name.endsWith(".md")) { el.className = "doc"; el.innerHTML = md(text); } else { el.className = "doc raw"; el.textContent = text; }
@@ -418,8 +543,9 @@ async function showDoc(name, scroll = true) {
 }
 async function openItem(id, agent) {
   sel = id; docOpen = null; readOpen = null; lastSig = null; $("d-body").innerHTML = "";
+  feed = {item: id, lines: [], next: 0, agent: null, q: ""};
   $("drawer").classList.add("on"); $("scrim").classList.add("on"); $("drawer").setAttribute("aria-hidden", "false");
-  await drawer(); setTimeout(() => ($("answer") || $("d-close")).focus(), 80);
+  await drawer(); loadFeed(); setTimeout(() => ($("answer") || $("d-close")).focus(), 80);
   if (agent) {  // the agent's latest document
     const rows = [...document.querySelectorAll(".tl li[data-step]")].filter(l => l.dataset.step.replace(/(-r\d+)?\.md$/, "").replace(/-gate\d*$/, "") === agent);
     if (rows.length) read(rows[rows.length - 1].dataset.step);
@@ -438,6 +564,12 @@ async function send(text) {
 document.addEventListener("click", e => {
   const f = e.target.closest("[data-f]");
   if (f) { filter = f.dataset.f; document.querySelectorAll("[data-f]").forEach(b => b.setAttribute("aria-selected", b === f)); return render(); }
+  const sq = e.target.closest("[data-q]");
+  if (sq) { q = q === sq.dataset.q ? "" : sq.dataset.q; $("q").value = q; return render(); }
+  if (e.target.id === "clear") { q = ""; $("q").value = ""; return render(); }
+  const fa = e.target.closest("[data-fa]");
+  if (fa) { feed.agent = feed.agent === fa.dataset.fa ? null : fa.dataset.fa; return drawFeed(true); }
+  const cl = e.target.closest(".fl.clamp, .fl.open"); if (cl) { cl.classList.toggle("clamp"); cl.classList.toggle("open"); return; }
   const c = e.target.closest("[data-id]"); if (c) return openItem(c.dataset.id, c.dataset.agent);
   const rd = e.target.closest("[data-read]"); if (rd) return read(rd.dataset.read);
   const d = e.target.closest("[data-doc]"); if (d) return showDoc(d.dataset.doc);
@@ -445,6 +577,9 @@ document.addEventListener("click", e => {
   if (e.target.id === "stop") return send("stop");
 });
 $("d-close").onclick = closeDrawer; $("scrim").onclick = closeDrawer;
+$("q").addEventListener("input", e => { q = e.target.value.trim(); render(); });
+document.addEventListener("input", e => { if (e.target.id === "fq") { feed.q = e.target.value; drawFeed(); } });
+document.addEventListener("keydown", e => { if (e.key === "/" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); } });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && sel) closeDrawer(); });
 
 /* agents write the documents, so their HTML is sanitised; without the sanitiser they stay plain text */
@@ -453,7 +588,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && sel) close
   md = t => DOMPurify.sanitize(marked.parse(t)); } catch {} })();
 
 loadItems(); loadAgents();
-setInterval(loadItems, 3000); setInterval(loadAgents, 15000);
+setInterval(loadItems, 3000); setInterval(loadAgents, 15000); setInterval(loadFeed, 2000);
 </script>
 </body>
 </html>

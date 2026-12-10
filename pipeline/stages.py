@@ -164,6 +164,7 @@ class Pipeline:
         if not status.create_item(item, "new", "Security issue" if security else request[:80], "Intake", issue,
                                   self.owner, self.cfg.project):
             return None
+        status.remember(self.owner, git_name())
         (self.cfg.root / "work" / item).mkdir(parents=True, exist_ok=True)
         if security:
             self._save(item, quiet=True, security=True)
@@ -877,6 +878,13 @@ def owner() -> str:
             getpass.getuser()
     except OSError:
         return getpass.getuser()
+
+
+def git_name() -> str | None:
+    try:
+        return subprocess.run(["git", "config", "user.name"], capture_output=True, text=True).stdout.strip() or None
+    except OSError:
+        return None
 
 
 def summary(text: str) -> str:

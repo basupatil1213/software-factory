@@ -10,7 +10,9 @@ from urllib.parse import urlencode
 
 import pytest
 
-from pipeline import dashboard, notify, stages, status
+from claude_agent_sdk import TextBlock, ThinkingBlock, ToolUseBlock
+
+from pipeline import dashboard, notify, runner, stages, status
 
 
 @pytest.fixture
@@ -66,6 +68,24 @@ def test_an_answer_needs_the_pages_token_and_carries_the_item_on(site):
     assert post(base, token="tok", item="i1", text="CSV") == 202
     assert started[0][-3:] == ["/x/factory.yaml", "i1", "CSV"] and status.item("i1")["state"] == "running"
     assert post(base, token="tok", item="i1", text="again") == 409  # no longer waiting
+
+
+def test_the_live_feed_and_the_owners_name(site, tmp_path):
+    base, _ = site
+    status.remember(stages.owner(), "Ada Lovelace", "ada")
+    status.remember(stages.owner(), None)  # a later run without a login keeps both
+    row = json.loads(get(base + "/api/items")[1])["items"][0]
+    assert (row["owner_name"], row["owner_github"], row["latest"]) == ("Ada Lovelace", "ada", None)
+    live = tmp_path / "work" / "i1" / "live.jsonl"
+    runner.feed(live, "builder", [ThinkingBlock("Tests first.", ""), TextBlock("Writing it."),
+                                  ToolUseBlock("t1", "Read", {"file_path": "a.py"})])
+    got = json.loads(get(base + "/api/live/i1")[1])
+    assert [(x["kind"], x["text"][:11]) for x in got["lines"]] == [("think", "Tests first"), ("say", "Writing it."),
+                                                                     ("tool", '{"file_path')]
+    assert json.loads(get(base + "/api/items")[1])["items"][0]["latest"]["kind"] == "tool"
+    runner.feed(live, "builder", [TextBlock("Done.")])
+    assert [x["text"] for x in json.loads(get(base + f"/api/live/i1?after={got['next']}")[1])["lines"]] == ["Done."]
+    assert json.loads(get(base + "/api/live/..")[1])["lines"] == []
 
 
 def test_a_request_under_another_host_name_is_refused(site):

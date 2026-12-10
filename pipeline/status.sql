@@ -61,3 +61,9 @@ ALTER TABLE factory.handoffs ADD COLUMN IF NOT EXISTS summary text;  -- a few li
 ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS step text;              -- the agent working now, e.g. builder-r2
 ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS step_since timestamptz;  -- when it started
 CREATE UNIQUE INDEX IF NOT EXISTS items_issue_once ON factory.items (issue);  -- one item per board issue
+CREATE TABLE IF NOT EXISTS factory.people (  -- names for owners' git emails, so the dashboard shows people
+  email   text PRIMARY KEY,
+  name    text,
+  github  text,
+  seen_at timestamptz NOT NULL DEFAULT now()
+);

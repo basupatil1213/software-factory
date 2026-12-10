@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
-from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher, ResultMessage,
-                              ToolUseBlock, query)
+from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher, ResultMessage, TextBlock,
+                              ThinkingBlock, ToolUseBlock, query)
 from claude_agent_sdk._errors import ResultError
 
 from pipeline import knowledge, sandbox, status
@@ -86,6 +86,23 @@ def agent_skills(cfg: Config, agent: str, spec: dict, plugin_dir: Path = PLUGIN_
     return out
 
 
+def feed(live: Path, agent: str, blocks) -> None:
+    """What the agent thinks, says and does, one line each, for the dashboard's live view."""
+    at = datetime.now(timezone.utc).isoformat()
+    lines = []
+    for b in blocks:
+        if isinstance(b, ThinkingBlock) and b.thinking.strip():
+            lines.append({"at": at, "agent": agent, "kind": "think", "text": b.thinking[:4000]})
+        elif isinstance(b, TextBlock) and b.text.strip():
+            lines.append({"at": at, "agent": agent, "kind": "say", "text": b.text[:4000]})
+        elif isinstance(b, ToolUseBlock):
+            lines.append({"at": at, "agent": agent, "kind": "tool", "tool": b.name,
+                          "text": json.dumps(b.input, default=str)[:600]})
+    if lines:
+        with live.open("a") as f:
+            f.writelines(json.dumps(x) + "\n" for x in lines)
+
+
 async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree: Path | None = None,
                     stack: str | None = None, bash_extra: list[str] = (), browser: list[str] = (),
                     agents_dir: Path = AGENTS_DIR,
@@ -113,7 +130,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
     if skills:
         tools.append("Skill")
         instructions += SKILL_RULES + "\n\nBefore any other step, load each of your skills with the Skill tool: " + ", ".join(skills) + "."
-    audit = work / "audit.jsonl"
+    audit, live = work / "audit.jsonl", work / "live.jsonl"
     cache = sandbox.cache_dir(item)
     cache.mkdir(parents=True, exist_ok=True)
     read_roots = [work, cfg.root / "company", *plugins,
@@ -167,6 +184,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         env=hidden_env() | ISOLATION_ENV | sandbox.cache_env(cache) | {"GBRAIN_HOME": str(cfg.knowledge_home)} |
             ({"DOCKER_HOST": f"unix://{s}"} if cfg.docker and (s := sandbox.docker_socket()) else {}),
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]},
+        thinking={"type": "adaptive", "display": "summarized"},  # the dashboard shows the reasoning
     )
     started, calls, result, error = datetime.now(timezone.utc), [], None, None
     # A connection cut off (the laptop slept or went offline) must not hold the item for ever. Only time with
@@ -181,6 +199,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
                 break
             if isinstance(msg, AssistantMessage):
                 calls += [b.name for b in msg.content if isinstance(b, ToolUseBlock)]
+                feed(live, agent, msg.content)
             elif isinstance(msg, ResultMessage):
                 result = msg
     except ResultError as e:  # budget or turn cap: the result message already arrived

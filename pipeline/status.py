@@ -52,6 +52,14 @@ def init_knowledge(url: str, home: Path) -> str:
     return "created"
 
 
+def remember(email: str, name: str | None, github: str | None = None) -> None:
+    """Who a git email belongs to; a missing GitHub login keeps the one already known."""
+    with connect() as c:
+        c.execute("""INSERT INTO factory.people (email, name, github) VALUES (%s, %s, %s)
+                     ON CONFLICT (email) DO UPDATE SET name = coalesce(excluded.name, people.name),
+                     github = coalesce(excluded.github, people.github), seen_at = now()""", (email, name, github))
+
+
 def create_item(item_id: str, type_: str, title: str, stage: str, issue: int | None = None,
                 owner: str | None = None, project: str | None = None) -> bool:
     """False if another item already has this issue (two syncs at once)."""

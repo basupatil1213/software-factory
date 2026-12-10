@@ -21,11 +21,13 @@ def items(cfg, me: str) -> list[dict]:
     with status.connect() as c:
         cur = c.execute("""
             SELECT i.id, i.type, i.title, i.stage, i.state, i.question, i.rounds, i.owner, i.step, i.step_since,
+                   p.name AS owner_name, p.github AS owner_github,
                    i.created_at, coalesce(sum(r.cost_usd), 0)::float AS cost,
                    (SELECT from_agent FROM factory.handoffs h WHERE h.item_id = i.id ORDER BY h.id DESC LIMIT 1) AS last_agent,
                    (SELECT max(created_at) FROM factory.handoffs h WHERE h.item_id = i.id) AS last_at
             FROM factory.items i LEFT JOIN factory.runs r ON r.item_id = i.id
-            WHERE i.project = %s GROUP BY i.id ORDER BY i.created_at DESC LIMIT 200""", (cfg.project,))
+            LEFT JOIN factory.people p ON p.email = i.owner
+            WHERE i.project = %s GROUP BY i.id, p.email ORDER BY i.created_at DESC LIMIT 200""", (cfg.project,))
         rows = [dict(zip([d.name for d in cur.description], r)) for r in cur.fetchall()]
     order = {"waiting": 0, "running": 1, "interrupted": 2}
     for r in rows:
@@ -35,15 +37,42 @@ def items(cfg, me: str) -> list[dict]:
         state = cfg.root / "work" / r["id"] / "state.json"
         saved = json.loads(state.read_text()) if r["mine"] and state.exists() else {}
         r["finished"], r["request"] = saved.get("finished"), (saved.get("request") or "")[:600] or None
+        r["latest"] = last_line(cfg.root / "work" / r["id"] / "live.jsonl") if r["mine"] and r["step"] else None
     with status.connect() as c:  # who worked on each item, in order, for the cards
-        steps = c.execute("""SELECT item_id, from_agent, verdict, created_at FROM factory.handoffs
+        steps = c.execute("""SELECT item_id, from_agent, to_agent, verdict, summary, created_at FROM factory.handoffs
                              WHERE item_id = ANY(%s) ORDER BY id""", ([r["id"] for r in rows],)).fetchall()
     by = {}
-    for item, agent, verdict, at in steps:
-        by.setdefault(item, []).append({"agent": agent, "verdict": verdict, "at": at})
+    for item, agent, to, verdict, said, at in steps:
+        by.setdefault(item, []).append({"agent": agent, "to": to, "verdict": verdict, "summary": said, "at": at})
     for r in rows:
         r["steps"] = by.get(r["id"], [])
     return sorted(rows, key=lambda r: order.get(r["state"], 3))
+
+
+def last_line(path: Path) -> dict | None:
+    """The newest line of an agent's live feed, read from the end of the file."""
+    try:
+        with path.open("rb") as f:
+            f.seek(max(0, f.seek(0, 2) - 8192))
+            return json.loads(f.read().splitlines()[-1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def live(cfg, item: str, after: int) -> dict:
+    """The item's live feed from a byte offset; from the start, only the newest 300 lines."""
+    p = cfg.root / "work" / item / "live.jsonl"
+    old = p.with_name("audit.jsonl")  # items from before the live feed: their tool calls
+    if "/" in item or ".." in item or not (p.is_file() or old.is_file()):
+        return {"lines": [], "next": 0}
+    if not p.is_file():
+        rows = [json.loads(x) for x in old.read_bytes().splitlines() if x.strip()]
+        rows = [{"at": r["at"], "agent": r["agent"], "kind": "tool", "tool": r["tool"], "text": r["input"]} for r in rows]
+        return {"lines": [] if after else rows[-300:], "next": 1}
+    data = p.read_bytes()
+    raw = data[after:] if 0 < after <= len(data) else data
+    rows = [json.loads(x) for x in raw.splitlines() if x.strip()]
+    return {"lines": rows if after else rows[-300:], "next": len(data)}
 
 
 def agents(cfg) -> dict:
@@ -61,12 +90,13 @@ def agents(cfg) -> dict:
 
 def timeline(cfg, item: str) -> dict:
     with status.connect() as c:
-        steps = c.execute("""SELECT from_agent, to_agent, verdict, file, created_at FROM factory.handoffs
+        steps = c.execute("""SELECT from_agent, to_agent, verdict, file, summary, created_at FROM factory.handoffs
                              WHERE item_id = %s ORDER BY id""", (item,)).fetchall()
         runs = c.execute("""SELECT agent, status, cost_usd::float, started_at, ended_at FROM factory.runs
                             WHERE item_id = %s ORDER BY started_at""", (item,)).fetchall()
     work = cfg.root / "work" / item
-    return {"steps": [dict(agent=a, to=t, verdict=v, file=Path(f).name if f else None, at=at) for a, t, v, f, at in steps],
+    return {"steps": [dict(agent=a, to=t, verdict=v, file=Path(f).name if f else None, summary=s, at=at)
+                      for a, t, v, f, s, at in steps],
             "runs": [dict(agent=a, status=s, cost=c, seconds=(e - b).total_seconds()) for a, s, c, b, e in runs],
             "docs": sorted(p.name for p in work.iterdir() if p.suffix in DOCS) if work.is_dir() else []}
 
@@ -125,6 +155,9 @@ def handler(cfg, config_path: str, token: str, port: int):
                 return self._json(agents(cfg))
             if parts == ["api", "items"]:
                 return self._json({"items": items(cfg, me), "now": datetime.now().astimezone()})
+            if len(parts) == 3 and parts[:2] == ["api", "live"]:
+                after = (parse_qs(u.query).get("after") or ["0"])[0]
+                return self._json(live(cfg, parts[2], int(after) if after.isdigit() else 0))
             if len(parts) == 3 and parts[:2] == ["api", "item"]:
                 return self._json(timeline(cfg, parts[2]))
             if len(parts) == 3 and parts[0] == "doc" and (text := doc(cfg, parts[1], parts[2])) is not None:
@@ -147,6 +180,13 @@ def handler(cfg, config_path: str, token: str, port: int):
 
 def serve(cfg, config_path: str, port: int) -> None:
     token = secrets.token_urlsafe(24)
+    status.init()  # the tables this page reads, after an upgrade
+    try:  # so teammates see a name and a GitHub login, not only a git email
+        login = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True,
+                               timeout=10).stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        login = None
+    status.remember(stages.owner(), stages.git_name(), login)
     server = ThreadingHTTPServer(("127.0.0.1", port), None)
     server.RequestHandlerClass = handler(cfg, str(Path(config_path).resolve()), token, server.server_port)
     print(f"Dashboard: http://127.0.0.1:{server.server_port}  (Ctrl-C to stop)")
