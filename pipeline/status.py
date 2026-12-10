@@ -21,8 +21,17 @@ def shown(url: str | None = None) -> str:
     return re.sub(r"(//[^/:@]+):[^/@]*@", r"\1:***@", url or URL)
 
 
-def connect() -> psycopg.Connection:
-    return psycopg.connect(URL, autocommit=True)
+_conn: dict = {}  # one open connection per database, reused: a team database far away takes seconds to connect
+
+
+@contextmanager
+def connect():
+    """`with connect() as c`: the open connection, reconnecting after a network drop.
+    psycopg serialises calls from several threads on one connection."""
+    c = _conn.get(URL)
+    if c is None or c.closed or c.broken:
+        c = _conn[URL] = psycopg.connect(URL, autocommit=True)
+    yield c
 
 
 def init() -> None:
