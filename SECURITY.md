@@ -4,7 +4,12 @@ The factory runs code written by AI agents on your machine. Its defences are des
 
 ## Reporting a problem
 
-Please report a way past the guard, the sandbox, the verdict check or the merge rules privately, through GitHub's "Report a vulnerability" on this repo's Security tab, not in a public issue. Include the command or input, what it reached, and the system it ran on.
+Please report a way past the guard, the sandbox, the verdict check or the merge rules privately, not in a public issue:
+
+- On a public copy of this repo, use "Report a vulnerability" on the Security tab.
+- While the repo is private, message the repository owner on GitHub.
+
+Include the command or input, what it reached, and the system it ran on.
 
 ## Known limits
 
