@@ -87,9 +87,8 @@ class Pipeline:
 
     async def step(self, item: str, agent: str, prompt: str, to: str, suffix: str = "", **kw) -> str:
         path = self.cfg.root / "work" / item / f"{agent}{suffix}.md"
-        # Progress: a step that already finished with this same prompt is not run again; its saved output is used.
         done = hashlib.sha256(f"{agent}\n{prompt}".encode()).hexdigest()[:16]
-        if path.exists() and self._load(item).get("steps", {}).get(path.stem) == done:
+        if self._finished(item, agent, prompt, suffix):
             return path.read_text()
         res = await self.run(self.cfg, item, agent, prompt, **kw)
         text = res.get("text") or ""
@@ -104,6 +103,12 @@ class Pipeline:
             raise Failed(f"{agent} stopped: {res['status']} {res.get('error') or ''}".strip())
         self._save(item, steps=self._load(item).get("steps", {}) | {path.stem: done})
         return text
+
+    def _finished(self, item: str, agent: str, prompt: str, suffix: str = "") -> bool:
+        """Progress: a step that already finished with this same prompt is not run again; its saved output is used."""
+        path = self.cfg.root / "work" / item / f"{agent}{suffix}.md"
+        done = hashlib.sha256(f"{agent}\n{prompt}".encode()).hexdigest()[:16]
+        return path.exists() and self._load(item).get("steps", {}).get(path.stem) == done
 
     def _begin(self, item: str, kind: str, note: str) -> None:
         """Start a run of the item: where it starts, and the round numbers it starts from, so a replay
@@ -288,10 +293,12 @@ class Pipeline:
         note = ""
         for _ in range(self.cfg.max_rounds):
             r = f"-r{self._next(item, 'bug-investigator')}"
-            diag = await self.step(item, "bug-investigator",
-                                   f"Bug report:\n{request}\n\nIntake card:\n{card}\n\nRepos:\n{repos}\n"
-                                   f"Failing-test folder: {tests}\nRun git in a repo as git -C <repo path> ...{note}",
-                                   "builder", r)
+            prompt = (f"Bug report:\n{request}\n\nIntake card:\n{card}\n\nRepos:\n{repos}\n"
+                      f"Failing-test folder (empty; write the test again each round): {tests}\n"
+                      f"Run git in a repo as git -C <repo path> ...{note}")
+            if not self._finished(item, "bug-investigator", prompt, r):  # every file in it lands in the repo
+                shutil.rmtree(tests, ignore_errors=True)
+            diag = await self.step(item, "bug-investigator", prompt, "builder", r)
             if not empty(v := field(diag, "MISSING")):
                 raise Waiting(f"The Bug Investigator needs one detail: {v}")
             names = [n.strip() for n in (field(diag, "REPOS") or "").split(",") if n.strip().lower() not in ("", "none")]
@@ -300,7 +307,7 @@ class Pipeline:
                               f"{', '.join(known)}). Diagnosis: work/{item}/bug-investigator{r}.md")
             if not (problem := self._red(item, tests, {n: known[n] for n in names}, r)):
                 break
-            note = f"\n\nYour failing test did not prove the bug. Fix the test, not the code:\n{problem}"
+            note = f"\n\nYour last failing test did not prove the bug. Write a better test; do not touch the code:\n{problem}"
         else:
             raise Waiting(f"No failing test proved the bug in {self.cfg.max_rounds} rounds. Last diagnosis: "
                           f"work/{item}/bug-investigator{r}.md. Add a detail to the report, or stop.")

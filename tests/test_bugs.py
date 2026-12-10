@@ -32,7 +32,7 @@ def bug_run(diags=(DIAG,), tests=(SHOWS_BUG,), builder=None, calls=None):
         if agent == "bug-investigator":
             n = min(rounds["n"], len(tests) - 1)
             rounds["n"] += 1
-            folder = Path(prompt.split("Failing-test folder: ")[1].splitlines()[0]) / "api" / "tests"
+            folder = Path(prompt.split("each round): ")[1].splitlines()[0]) / "api" / "tests"
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "test_x.sh").write_text(tests[n])
             return {"status": "ok", "text": diags[min(n, len(diags) - 1)]}
@@ -161,3 +161,21 @@ def test_data_none_with_a_reason_does_not_stop_the_fix(tmp_path):
     run = bug_run(diags=(DIAG.replace("DATA: none", "DATA: none. Search only reads, nothing stored is wrong"),))
     item = asyncio.run(stages.Pipeline(cfg, run).submit("x"))
     assert merged(repo) and status.item(item)["state"] == "done"
+
+
+def test_a_new_round_starts_with_an_empty_test_folder(tmp_path):
+    cfg, repo = bug_project(tmp_path)
+    base = bug_run(tests=("true\n", SHOWS_BUG))
+    rounds = {"n": 0}
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "bug-investigator":
+            rounds["n"] += 1
+            if rounds["n"] == 1:  # a stray file from the first round must not reach the repo
+                folder = Path(prompt.split("): ")[1].splitlines()[0]) / "api" / "tests"
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "test_stray.sh").write_text("true\n")
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    asyncio.run(stages.Pipeline(cfg, run).submit("x"))
+    assert merged(repo) and not (repo / "tests" / "test_stray.sh").exists()
