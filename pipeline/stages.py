@@ -52,6 +52,11 @@ def verdict(text: str) -> str:
     return found[0] if len(found) == 1 else ""
 
 
+def empty(value: str | None) -> bool:
+    """A none-or-detail field that says none: "none", or "none (search only reads)", "None. Nothing stored"."""
+    return not value or re.match(r"none\b", value.strip(), re.I) is not None
+
+
 def field(text: str, name: str) -> str | None:
     m = re.search(rf"^\W*{name}:\s*(.+?)\W*$", text or "", re.M | re.I)
     return m[1].strip() if m else None
@@ -213,7 +218,7 @@ class Pipeline:
         kind, title = (field(card, "TYPE") or "").lower(), field(card, "TITLE") or request[:60]
         status.update_item(item, type=kind or "unknown", title=title)
         for name in ("MISSING", "DUPLICATE"):
-            if (v := field(card, name)) and v.lower() != "none":
+            if not empty(v := field(card, name)):
                 raise Waiting(f"Intake: {name.lower()}: {v}")
         if kind == "bug":
             return await self._bug(item, title, request, card)
@@ -231,7 +236,7 @@ class Pipeline:
             if verdict(quick) == "stop":
                 raise Waiting(f"Vision quick check says stop. Reasons: work/{item}/vision-reviewer-quick.md")
             notes += f"\nVision quick check ({verdict(quick) or 'no verdict'}): {work / 'vision-reviewer-quick.md'}"
-        if (questions := field(card, "RESEARCH")) and questions.lower() != "none" and self._on("market-research"):
+        if not empty(questions := field(card, "RESEARCH")) and self._on("market-research"):
             await self.step(item, "market-research", f"{ctx}\nRequest:\n{request}\n\nQuestions:\n{questions}",
                             "requirement-analyst")
             notes += f"\nResearch brief: {work / 'market-research.md'}"
@@ -287,7 +292,7 @@ class Pipeline:
                                    f"Bug report:\n{request}\n\nIntake card:\n{card}\n\nRepos:\n{repos}\n"
                                    f"Failing-test folder: {tests}\nRun git in a repo as git -C <repo path> ...{note}",
                                    "builder", r)
-            if (v := field(diag, "MISSING")) and v.lower() != "none":
+            if not empty(v := field(diag, "MISSING")):
                 raise Waiting(f"The Bug Investigator needs one detail: {v}")
             names = [n.strip() for n in (field(diag, "REPOS") or "").split(",") if n.strip().lower() not in ("", "none")]
             if not names or [n for n in names if n not in known]:
@@ -301,7 +306,7 @@ class Pipeline:
                           f"work/{item}/bug-investigator{r}.md. Add a detail to the report, or stop.")
         self._save(item, phase="fix", title=title, request=request, diagnosis=str(work / f"bug-investigator{r}.md"),
                    bug_repos=names)
-        if (v := field(diag, "DATA")) and v.lower() != "none":
+        if not empty(v := field(diag, "DATA")):
             raise Waiting(f"Stored data went wrong: {v}. Repairing data is yours. Answer to go ahead with the "
                           "code fix, or stop.")
         if (field(diag, "ROUTE") or "fix").lower().startswith("design"):
@@ -326,11 +331,13 @@ class Pipeline:
             git(path, "worktree", "add", "-q", "--detach", str(wt))
             try:
                 cmd = shlex.split(repo["test"])
-                before = sandbox.run(cmd, wt, cache)
+                # Today's code, before any agent file is copied in: network is allowed so it can install packages.
+                before = sandbox.run(cmd, wt, cache, network=True)
+                (work / f"red-{name}{r}-before.log").write_text(before.stdout + before.stderr)
                 if before.returncode != 0:
                     raise Waiting(f"{name}'s tests already fail on {git(path, 'rev-parse', '--abbrev-ref', 'HEAD').strip()} "
                                   f"without the new test, so the bug can't be proven. Fix them first. "
-                                  f"Output: work/{item}/red-{name}{r}.log")
+                                  f"Output: work/{item}/red-{name}{r}-before.log")
                 if problem := _copy_tests(tests / name, wt):
                     return problem
                 after = sandbox.run(cmd, wt, cache)
@@ -567,6 +574,10 @@ class Pipeline:
                         p.wait(5)
                     except subprocess.TimeoutExpired:
                         p.kill()
+        if verdict(qa) == "unreachable":  # nothing in the app shows the change; tests and review cover it
+            self._save(item, follow_ups=self._load(item).get("follow_ups", {}) |
+                       {f"app QA ({name})": "the change can't be reached from the running app, so it was not checked there"})
+            return ""
         return "" if verdict(qa) == "pass" else qa
 
     async def _finish(self, item: str) -> None:

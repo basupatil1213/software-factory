@@ -22,13 +22,14 @@ def cache_dir(item: str) -> Path:
     return Path(os.path.realpath(tempfile.gettempdir())) / "factory-cache" / item
 
 
-def _profile(writable: list[Path]) -> str:
+def _profile(writable: list[Path], network: bool = False) -> str:
     real = lambda p: os.path.realpath(p)
     home = Path.home()
-    rules = ["(version 1)", "(allow default)",
-             '(deny network-outbound (remote ip "*:*"))',
-             '(allow network-outbound (remote ip "localhost:*"))',  # tests talk to their own local server
-             "(deny file-write*)",
+    rules = ["(version 1)", "(allow default)"]
+    if not network:
+        rules += ['(deny network-outbound (remote ip "*:*"))',
+                  '(allow network-outbound (remote ip "localhost:*"))']  # tests talk to their own local server
+    rules += ["(deny file-write*)",
              "(allow file-write* " + " ".join(f'(subpath "{real(p)}")' for p in writable) +
              ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))']
     rules += [f'(deny file-read* (regex #"{r}"))' for r in SECRET_READS]
@@ -72,16 +73,18 @@ def _sandboxed(cmd: list[str], cwd: Path, cache: Path, network: bool) -> tuple[l
     if kind == "bwrap":
         return _bwrap(cmd, writable, network), env
     # ponytail: on macOS, apps for QA get the gate's localhost-only network; that is enough to serve the browser.
-    return ["sandbox-exec", "-p", _profile(writable), *cmd], env
+    return ["sandbox-exec", "-p", _profile(writable, network), *cmd], env
 
 
-def run(cmd: list[str], cwd: Path, cache: Path) -> subprocess.CompletedProcess:
-    full, env = _sandboxed(cmd, cwd, cache, network=False)
+def run(cmd: list[str], cwd: Path, cache: Path, network: bool = False) -> subprocess.CompletedProcess:
+    """network=True only for code no agent wrote (your own tests on your own branch), to install packages."""
+    full, env = _sandboxed(cmd, cwd, cache, network=network)
     return subprocess.run(full, cwd=cwd, capture_output=True, text=True, env=env)
 
 
 def start(cmd: list[str], cwd: Path, cache: Path, log: Path) -> subprocess.Popen:
     """Start an app for QA in the sandbox, its output to log. The caller stops it. On Linux it shares the
     host network, so the browser can reach it; its files are locked down as in the gate."""
-    full, env = _sandboxed(cmd, cwd, cache, network=True)
+    # Linux needs the host network so the browser reaches the app; on macOS localhost already does.
+    full, env = _sandboxed(cmd, cwd, cache, network=sys.platform != "darwin")
     return subprocess.Popen(full, cwd=cwd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)

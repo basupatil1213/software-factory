@@ -607,3 +607,21 @@ def test_follow_ups_do_not_block_and_are_reported(tmp_path):
     item = asyncio.run(pipe.submit("x"))
     assert merged(repo) and status.item(item)["rounds"] == 1
     assert any("focus the list after saving" in t for t in said)
+
+
+def test_app_qa_unreachable_passes_with_a_follow_up(tmp_path):
+    with __import__("socket").socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    cfg, repo = app_project(tmp_path, port)
+    said, base = [], scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if prompt.startswith("App QA"):
+            return {"status": "ok", "text": "VERDICT: unreachable\nThe page has no search box."}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    pipe = stages.Pipeline(cfg, run)
+    pipe._say = lambda item, text: said.append(text)
+    item = asyncio.run(pipe.submit("x"))
+    assert merged(repo) and item_row(item)[4] == 1
+    assert any("can't be reached from the running app" in t for t in said)

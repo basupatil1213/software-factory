@@ -119,7 +119,7 @@ qa:
 | `stages[].apps` | Name to URL. QA opens these in a browser and walks every journey, with screenshots in `work/<item>/app-qa` |
 | `browser` | The browser tools, an exact npm version of the Playwright MCP server. Needs Node and Chrome |
 
-Without `apps`, QA writes and runs tests only. One app QA run happens at a time per project, so app ports don't clash.
+Without `apps`, QA writes and runs tests only. When nothing in the running app shows a change (an API-only fix behind a page that doesn't use it), app QA says so, the item passes on its tests and review, and the merge note says it wasn't checked in the app. One app QA run happens at a time per project, so app ports don't clash.
 
 ## knowledge
 

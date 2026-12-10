@@ -149,3 +149,15 @@ def test_a_fix_across_repos_goes_through_the_tech_lead(tmp_path):
 
     item = asyncio.run(stages.Pipeline(cfg, run).submit("x"))
     assert "tech-lead" in agents(item) and merged(api) and merged(web)
+
+
+def test_none_with_a_reason_is_still_none():
+    assert stages.empty("none. Search only reads") and stages.empty("None (no data)") and stages.empty(None)
+    assert not stages.empty("12 rows saved with the wrong owner") and not stages.empty("nonexistent ids")
+
+
+def test_data_none_with_a_reason_does_not_stop_the_fix(tmp_path):
+    cfg, repo = bug_project(tmp_path)
+    run = bug_run(diags=(DIAG.replace("DATA: none", "DATA: none. Search only reads, nothing stored is wrong"),))
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("x"))
+    assert merged(repo) and status.item(item)["state"] == "done"
