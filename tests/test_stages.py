@@ -588,3 +588,19 @@ def test_a_plan_naming_an_unknown_repo_waits(tmp_path):
 
     item = asyncio.run(stages.Pipeline(cfg, run).submit("x"))
     assert status.item(item)["state"] == "waiting" and "mobile" in status.item(item)["question"]
+
+
+def test_follow_ups_do_not_block_and_are_reported(tmp_path):
+    cfg, repo = project(tmp_path)
+    said, base = [], scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "code-reviewer":
+            return {"status": "ok", "text": "VERDICT: approve\nWorks.\nFollow-ups:\n1. app.py:1 focus the list after saving"}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    pipe = stages.Pipeline(cfg, run)
+    pipe._say = lambda item, text: said.append(text)
+    item = asyncio.run(pipe.submit("x"))
+    assert merged(repo) and status.item(item)["rounds"] == 1
+    assert any("focus the list after saving" in t for t in said)

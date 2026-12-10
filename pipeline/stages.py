@@ -407,7 +407,8 @@ class Pipeline:
         part = "" if one else f"You build only the {repo['name']} repo's part of the plan.\n"
         self._stage(item, "Build")
         await self.step(item, "builder", f"{part}{docs}\nTest command: {test}\n" +
-                        (f"\nFix these findings, nothing else:\n{findings}" if findings else "Build the plan."),
+                        (f"\nFix these findings, nothing else (leave anything under Follow-ups):\n{findings}"
+                         if findings else "Build the plan."),
                         "qa", r, worktree=wt, stack=repo["stack"], bash_extra=[test])
         self._commit(path, wgit, f"{item}: {title} (round {rounds})")
         # QA before review, so the reviewer also reads QA's tests: a test can rig the gate.
@@ -423,6 +424,9 @@ class Pipeline:
         review = await self.step(item, "code-reviewer", f"{part}{docs}\nDiff: {diff}", "pipeline", r, worktree=wt)
         if verdict(review) != "approve":
             return review, f"code-reviewer{r}.md"
+        if "Follow-ups:" in review:  # design gaps and polish the reviewer chose not to block on
+            later = review.split("Follow-ups:", 1)[1].strip()
+            self._save(item, follow_ups=self._load(item).get("follow_ups", {}) | {repo["name"]: later})
         gate = sandbox.run(shlex.split(test), wt, cache)
         (work / f"gate{r}.log").write_text(gate.stdout + gate.stderr)
         if gate.returncode != 0:
@@ -466,9 +470,12 @@ class Pipeline:
             git(path, "worktree", "remove", "--force", b["worktree"])
         self.worktrees.pop(item, None)
         status.handoff(item, "pipeline", "done", "merged", None)
+        if later := "\n".join(f"{name}: {text}" for name, text in st.get("follow_ups", {}).items() if text):
+            self._say(item, f"**Merged.** Follow-ups the reviewer did not block on:\n{later}")
         where = ", ".join(f"{r['name']} ({self.cfg.root / r['path']})" for r in st["repos"])
         await self._record(item, "-merge", f"Merged into {where}: {st['title']}\n"
-                           f"Changes: {', '.join(st.get('diffs', {}).values())}\n{st['req_docs']}")
+                           f"Changes: {', '.join(st.get('diffs', {}).values())}\n"
+                           f"{'Follow-ups: ' + later if later else ''}\n{st['req_docs']}")
 
     async def _record(self, item: str, suffix: str, what: str) -> None:
         """App Knowledge's Record job. Best effort: the work it records stands even if this fails."""
