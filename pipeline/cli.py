@@ -103,7 +103,7 @@ def init(cfg) -> int:
     return 0
 
 
-def knowledge(cfg, job: str, text: str = "", team: bool = False) -> int:
+def ask_knowledge(cfg, job: str, text: str = "", team: bool = False) -> int:
     item = f"knowledge-{datetime.now():%Y%m%d-%H%M%S}"
     repos = "\n".join(f"- {r['name']} ({r['stack']}) at {cfg.root / r['path']}" for r in cfg.repos)
     prompt = f"Job: {job}\nRepos:\n{repos}\n" + (f"\nQuestion: {text}" if text else "")
@@ -176,9 +176,9 @@ def main() -> None:
     if a.cmd == "init":
         sys.exit(init(cfg))
     if a.cmd == "bootstrap":
-        sys.exit(knowledge(cfg, "Bootstrap"))
+        sys.exit(ask_knowledge(cfg, "Bootstrap"))
     if a.cmd == "ask":
-        sys.exit(knowledge(cfg, "Answer", a.text, team=a.team))
+        sys.exit(ask_knowledge(cfg, "Answer", a.text, team=a.team))
     if a.cmd == "status":
         sys.exit(show(cfg))
     if a.cmd == "skills":

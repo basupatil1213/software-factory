@@ -55,3 +55,10 @@ def test_doctor_names_each_gap(tmp_path, capsys):
     assert doctor.doctor(str(tmp_path / "factory.yaml")) == 1
     out = capsys.readouterr().out
     assert "is not a git repository" in out and "problem(s) to fix first" in out
+
+
+def test_init_sets_up_status_and_knowledge(tmp_path, capsys):
+    from pipeline import cli, config
+    (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\n")
+    assert cli.init(config.load(tmp_path / "factory.yaml")) == 0
+    assert "App Knowledge (files)" in capsys.readouterr().out
