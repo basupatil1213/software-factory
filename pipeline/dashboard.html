@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory · __PROJECT__</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ground:#F6F7F2;--card:#fff;--ink:#16180F;--ink-64:#646A58;--ink-46:#9A9F8E;--line:#ECEFE4;--quiet:#F0F2EA;--soft:#E7EBDB;
+  --accent:#C6F24E;--danger:#E5484D;--warn:#B4590F;--warn-bg:#FFF1E3;--ok:#1F7A4D;--ok-bg:#E3F5EA;
+  --t-sleep:#E4EBFF;--t-food:#FFEBD6;--t-move:#DDF3E4;--t-cal:#FFF1C9;--t-lab:#ECE6FF;--t-fam:#FFE1E1;
+  --shadow-card:0 1px 0 rgba(22,24,15,.04),0 8px 22px rgba(22,24,15,.05);
+  --shadow-float:0 10px 26px rgba(22,24,15,.10);
+  --shadow-tile:0 1px 0 rgba(22,24,15,.06),0 10px 24px rgba(22,24,15,.12),inset 0 -3px 0 rgba(22,24,15,.06);
+  --font:"Lato",-apple-system,"Helvetica Neue",Arial,sans-serif;color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--ground);color:var(--ink);font:400 16px/1.5 var(--font);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0}h1,h2{text-wrap:balance}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:var(--ink)}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:12px}
+.eyebrow{font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-64)}
+
+/* top bar */
+.bar{position:sticky;top:0;z-index:20;padding:12px 16px 0}
+.bar .in{max-width:1160px;margin:0 auto;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.88);
+  border:1px solid rgba(22,24,15,.07);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:999px;padding:7px 8px 7px 16px;box-shadow:var(--shadow-float)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:17px;letter-spacing:-.01em}
+.logo svg{width:28px;height:28px}
+.logo span{font-weight:400;color:var(--ink-64);font-size:15px}
+.pill{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:999px;background:var(--quiet);font-weight:700;font-size:14px}
+.pill i{width:8px;height:8px;border-radius:50%;background:#3BB26B;box-shadow:0 0 0 4px rgba(59,178,107,.18);animation:breathe 2s infinite}
+.pill.off i{background:var(--ink-46);box-shadow:none;animation:none}
+.bar .grow{flex:1}
+
+.wrap{max-width:1160px;margin:0 auto;padding:44px 16px 80px}
+
+/* hero */
+.hero{display:grid;gap:14px;margin-bottom:34px}
+.hero h1{font-weight:900;font-size:clamp(34px,5vw,60px);line-height:1.04;letter-spacing:-.025em;max-width:18ch}
+.hero .sub{font-size:clamp(16px,1.5vw,19px);color:var(--ink-64)}
+.team{display:flex;gap:18px;flex-wrap:wrap;margin-top:18px}
+.mate{display:grid;justify-items:center;gap:7px;width:76px;background:none;border:0;padding:0}
+.mate .nm{font-weight:900;font-size:14px;line-height:1;margin-top:2px}
+.mate .rl{font-size:11.5px;color:var(--ink-64);line-height:1.2;text-align:center}
+.team.busy .mate.idle .tile{filter:saturate(.6);opacity:.75}
+.mate:not([data-id]){cursor:default}
+
+/* faces */
+.tile{position:relative;width:62px;height:62px;border-radius:19px;display:grid;place-items:center;box-shadow:var(--shadow-tile);transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s;flex:none}
+.tile svg{width:92%;height:92%;overflow:visible}
+.tile.sm{width:46px;height:46px;border-radius:14px}
+.tile.xs{width:34px;height:34px;border-radius:11px;box-shadow:0 1px 0 rgba(22,24,15,.06),0 4px 10px rgba(22,24,15,.1)}
+.tile.on{transform:translateY(-4px);box-shadow:0 0 0 3px #fff,0 0 0 6px var(--accent),var(--shadow-tile);animation:float 2.6s ease-in-out infinite}
+.tile .eyes{transform-box:fill-box;transform-origin:center;animation:blink 4.2s infinite}
+.tile .badge{position:absolute;right:-5px;bottom:-5px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;border:2px solid #fff}
+.tile .badge svg{width:10px;height:10px}
+.badge.ok{background:var(--ink);color:var(--accent)}
+.badge.back{background:#F59E4B;color:#fff}
+
+/* filters */
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px}
+.filters button{height:40px;padding:0 16px;border-radius:999px;border:0;background:transparent;font-weight:700;font-size:15px;color:var(--ink-64)}
+.filters button:hover{background:var(--quiet);color:var(--ink)}
+.filters button[aria-selected=true]{background:var(--ink);color:#fff}
+.filters b{font-weight:900;margin-left:6px;opacity:.6}
+
+/* request cards */
+.list{display:grid;gap:18px}
+.job{background:var(--card);border-radius:26px;box-shadow:var(--shadow-card);padding:24px 26px 22px;display:grid;gap:16px;transition:box-shadow .2s}
+.job:hover{box-shadow:var(--shadow-float)}
+.job.waiting{box-shadow:0 0 0 2px #FAD3AE,var(--shadow-card)}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.kind{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;font-weight:700;font-size:13px}
+.state{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 12px;border-radius:999px;font-weight:700;font-size:13px;background:var(--quiet)}
+.state i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.state.running,.state.interrupted{background:#F1FBD3;color:#3E5A06}.state.running i{animation:breathe 1.6s infinite}
+.state.waiting{background:var(--warn-bg);color:var(--warn)}
+.state.done{background:var(--ok-bg);color:var(--ok)}
+.state.failed,.state.stopped{background:#FDE7E8;color:#B42318}
+.top .meta{margin-left:auto;color:var(--ink-64);font-size:14px}
+.job h2{font-weight:900;font-size:clamp(22px,2.4vw,28px);line-height:1.15;letter-spacing:-.015em}
+.trigger{color:var(--ink-64);font-size:15.5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.trigger b{color:var(--ink);font-weight:700;margin-right:6px}
+.now{display:flex;align-items:center;gap:14px;background:var(--quiet);border-radius:18px;padding:12px 16px}
+.now p{font-size:15.5px}.now p b{font-weight:900}
+.now small{display:block;color:var(--ink-64);font-size:13px}
+.ask{background:var(--warn-bg);border-radius:18px;padding:14px 16px;display:grid;gap:10px}
+.ask p{font-size:15px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.crew{display:flex;gap:8px;flex-wrap:wrap}
+.who{display:flex;align-items:center;gap:10px;padding:5px 14px 5px 5px;border-radius:999px;background:var(--ground)}
+.who .tx{display:grid;line-height:1.25}
+.who b{font-weight:900;font-size:14px}
+.who small{font-size:12.5px;color:var(--ink-64)}
+.who.on{background:#F1FBD3}
+.prog{display:grid;gap:8px}
+.segs{display:grid;grid-template-columns:repeat(9,1fr);gap:5px}
+.segs span{height:8px;border-radius:999px;background:var(--quiet)}
+.segs .past{background:#C9D3B4}.segs .now{background:var(--accent)}
+.waiting .segs .now{background:#F59E4B}.done .segs span{background:#9FD7B6}.failed .segs .now,.stopped .segs .now{background:var(--danger)}
+.prog small{color:var(--ink-64);font-size:13px}
+.foot{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:999px;border:0;font-weight:700;font-size:15px;text-decoration:none;transition:transform .16s cubic-bezier(.2,.8,.2,1)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);color:var(--ink)}
+.btn.dark{background:var(--ink);color:#fff}
+.btn.quiet{background:var(--quiet)}
+.btn:disabled{opacity:.5;cursor:default}
+.empty{background:var(--card);border-radius:26px;box-shadow:var(--shadow-card);padding:40px;text-align:center;color:var(--ink-64);font-size:17px}
+
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(22,24,15,.22);opacity:0;pointer-events:none;transition:opacity .2s;z-index:30}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:12px;right:12px;bottom:12px;width:min(660px,calc(100% - 24px));background:var(--card);border-radius:28px;box-shadow:0 24px 60px rgba(22,24,15,.18);
+  transform:translateX(110%);transition:transform .32s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;z-index:31;overflow:hidden}
+.drawer.on{transform:none}
+.dh{padding:22px 26px 16px;display:grid;gap:12px;border-bottom:1px solid var(--line)}
+.dh .row{display:flex;gap:12px;align-items:flex-start}
+.dh h2{font-weight:900;font-size:24px;line-height:1.15;letter-spacing:-.015em;flex:1}
+.x{border:0;background:var(--quiet);width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none}
+.db{padding:18px 26px 36px;overflow:auto;flex:1;display:grid;gap:24px;align-content:start}
+.db h3{font-weight:900;font-size:18px;margin-bottom:10px}
+.fin{background:var(--ok-bg);border-radius:18px;padding:14px 16px;font-size:15px;overflow-wrap:anywhere}
+.full{font-size:15px;color:var(--ink-64);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--ground);border-radius:18px;padding:14px 16px}
+textarea{width:100%;min-height:96px;font:inherit;font-size:15px;padding:12px 14px;border:0;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px #F0D2B5;resize:vertical}
+.err{color:#B42318;font-size:14px}
+.tl{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.tl li{display:grid;grid-template-columns:34px 1fr auto;gap:12px;align-items:center;padding:8px 10px;border-radius:14px}
+.tl li:hover{background:var(--ground)}
+.tl b{font-weight:900;font-size:14.5px}.tl small{display:block;color:var(--ink-64);font-size:13px}
+.tl .doclink{border:0;background:var(--quiet);border-radius:999px;height:32px;padding:0 13px;font-weight:700;font-size:13px}
+.costs{display:grid}
+.costs div{display:flex;justify-content:space-between;gap:12px;font-size:14.5px;padding:9px 0;border-bottom:1px solid var(--line)}
+.costs span{color:var(--ink-64);font-weight:400}
+.docs{display:flex;flex-wrap:wrap;gap:6px}
+.docs button{border:0;background:var(--quiet);border-radius:999px;height:34px;padding:0 13px;font-weight:700;font-size:13px;color:var(--ink-64)}
+.docs button.on{background:var(--ink);color:#fff}
+.doc{border-radius:18px;background:var(--ground);padding:6px 20px;font-size:15px;overflow-wrap:anywhere;margin-top:12px}
+.doc pre{background:#fff;padding:12px;border-radius:12px;overflow:auto;font-size:13px}
+.doc.raw{white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,monospace;padding:16px 20px}
+
+@keyframes breathe{50%{opacity:.4}}
+@keyframes float{50%{transform:translateY(-7px)}}
+@keyframes blink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@media (max-width:700px){.bar .logo span,#spend{display:none}.job{padding:20px}.top .meta{margin-left:0;width:100%}}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="bar"><div class="in">
+  <div class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="9" fill="#16180F"/><circle cx="12" cy="15" r="2.2" fill="#C6F24E"/><circle cx="20" cy="15" r="2.2" fill="#C6F24E"/><path d="M11.5 20.5q4.5 3.5 9 0" stroke="#C6F24E" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    Factory <span>__PROJECT__</span></div>
+  <div class="grow"></div>
+  <span class="pill" id="spend">$0.00 today</span>
+  <span class="pill" id="live"><i></i><span>Live</span></span>
+</div></header>
+
+<main class="wrap">
+  <section class="hero" aria-live="polite">
+    <p class="eyebrow">Right now</p>
+    <h1 id="headline">Loading</h1>
+    <p class="sub" id="subline"></p>
+    <div class="team" id="team" aria-label="Your agents"></div>
+  </section>
+  <div class="filters" role="tablist" aria-label="Show">
+    <button role="tab" data-f="all" aria-selected="true">Everything<b id="c-all"></b></button>
+    <button role="tab" data-f="need" aria-selected="false">Needs you<b id="c-need"></b></button>
+    <button role="tab" data-f="run" aria-selected="false">In progress<b id="c-run"></b></button>
+    <button role="tab" data-f="done" aria-selected="false">Finished<b id="c-done"></b></button>
+  </div>
+  <section class="list" id="list"></section>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="d-title" aria-hidden="true">
+  <div class="dh"><div class="row"><h2 id="d-title"></h2>
+    <button class="x" id="d-close" aria-label="Close"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+    <div class="top" id="d-top"></div><div id="d-prog"></div></div>
+  <div class="db" id="d-body"></div>
+</aside>
+
+<script type="module">
+const TOKEN = "__TOKEN__";
+const STAGES = ["Intake", "Requirement", "Design", "Trust", "Plan", "Build", "QA", "Review", "Ship"];
+// Every agent gets a name, a title, a face and a line for what they are doing.
+const TEAM = {
+  "intake":                {name: "Ivy",   role: "Intake",                at: 0, tint: "--t-cal",   skin: "#F1C9A5", hair: "#2B2118", look: "bun",      acc: "headset",   doing: "is reading the request"},
+  "requirement-analyst":   {name: "Ravi",  role: "Requirement analyst",   at: 1, tint: "--t-lab",   skin: "#C68E64", hair: "#1E1E1E", look: "short",    acc: "",          doing: "is writing the requirement"},
+  "vision-reviewer":       {name: "Vera",  role: "Vision reviewer",       at: 1, tint: "--t-lab",   skin: "#F4D7BE", hair: "#A23B2A", look: "bob",      acc: "",          doing: "is checking it fits the vision"},
+  "market-research":       {name: "Milo",  role: "Market researcher",     at: 1, tint: "--t-sleep", skin: "#8D5B3E", hair: "#1E1E1E", look: "curly",    acc: "",          doing: "is looking at the market"},
+  "product-strategist":    {name: "Pia",   role: "Product strategist",    at: 1, tint: "--t-fam",   skin: "#E8B992", hair: "#6B3E26", look: "ponytail", acc: "",          doing: "is weighing the strategy"},
+  "app-knowledge":         {name: "Ada",   role: "Knowledge keeper",      at: 1, tint: "--t-sleep", skin: "#F1C9A5", hair: "#C98B3C", look: "short",    acc: "mortar",    doing: "is updating what we know"},
+  "solution-architect":    {name: "Sol",   role: "Solution architect",    at: 2, tint: "--t-sleep", skin: "#C68E64", hair: "#2B2118", look: "bun",      acc: "",          doing: "is designing the solution"},
+  "architecture-reviewer": {name: "Arlo",  role: "Architecture reviewer", at: 2, tint: "--t-sleep", skin: "#F4D7BE", hair: "#6B3E26", look: "spiky",    acc: "glasses",   doing: "is reviewing the design"},
+  "product-designer":      {name: "Dee",   role: "Product designer",      at: 2, tint: "--t-fam",   skin: "#E8B992", hair: "#1E1E1E", look: "bob",      acc: "beret",     doing: "is designing the screens"},
+  "design-reviewer":       {name: "Dara",  role: "Design reviewer",       at: 2, tint: "--t-fam",   skin: "#8D5B3E", hair: "#2B2118", look: "bob",      acc: "glasses",   doing: "is reviewing the screens"},
+  "security-reviewer":     {name: "Sam",   role: "Security reviewer",     at: 3, tint: "--t-cal",   skin: "#C68E64", hair: "#1E1E1E", look: "short",    acc: "cap",       doing: "is checking security"},
+  "tech-lead":             {name: "Theo",  role: "Tech lead",             at: 4, tint: "--t-move",  skin: "#F1C9A5", hair: "#6B3E26", look: "spiky",    acc: "",          doing: "is planning the work"},
+  "bug-investigator":      {name: "Bea",   role: "Bug investigator",      at: 4, tint: "--t-food",  skin: "#E8B992", hair: "#A23B2A", look: "short",    acc: "detective", doing: "is finding the cause"},
+  "builder":               {name: "Bo",    role: "Builder",               at: 5, tint: "--t-food",  skin: "#C68E64", hair: "#2B2118", look: "short",    acc: "hardhat",   doing: "is writing the code"},
+  "qa":                    {name: "Quinn", role: "QA",                    at: 6, tint: "--t-move",  skin: "#F4D7BE", hair: "#C98B3C", look: "curly",    acc: "magnifier", doing: "is testing it"},
+  "code-reviewer":         {name: "Cody",  role: "Code reviewer",         at: 7, tint: "--t-lab",   skin: "#8D5B3E", hair: "#1E1E1E", look: "short",    acc: "glasses",   doing: "is reviewing the change"},
+  "release-manager":       {name: "Remy",  role: "Release manager",       at: 8, tint: "--t-move",  skin: "#E8B992", hair: "#2B2118", look: "ponytail", acc: "",          doing: "is preparing the release"},
+  "release-watcher":       {name: "Wren",  role: "Release watcher",       at: 8, tint: "--t-sleep", skin: "#F1C9A5", hair: "#A23B2A", look: "curly",    acc: "glasses",   doing: "is watching the release"},
+  "factory-coach":         {name: "Kai",   role: "Coach",                 at: 8, tint: "--t-cal",   skin: "#C68E64", hair: "#1E1E1E", look: "short",    acc: "cap",       doing: "is reviewing how we work"},
+};
+const STAGE_AT = {Intake: 0, Requirement: 1, Solution: 2, Trust: 3, Plan: 4, Diagnose: 4, Build: 5, QA: 6, Done: 8};
+const KIND = {feature: ["Feature", "--t-sleep"], change: ["Change", "--t-lab"], bug: ["Bug fix", "--t-food"],
+  security: ["Security fix", "--t-cal"], tech_debt: ["Tech debt", "--t-move"], question: ["Question", "--t-fam"]};
+const STATE = {running: "In progress", interrupted: "Paused", waiting: "Needs you", done: "Done", failed: "Failed", stopped: "Stopped"};
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+
+let items = [], agentData = null, now = new Date(), filter = "all", sel = null, docOpen = null, md = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const links = s => esc(s).replace(/https:\/\/[^\s,)]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+const money = n => "$" + (n || 0).toFixed(2);
+const ago = t => { const s = Math.max(0, (now - new Date(t)) / 1000);
+  return s < 60 ? "a moment" : s < 3600 ? Math.round(s / 60) + " min" : s < 86400 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d"; };
+const count = n => n <= 10 ? WORDS[n] : String(n);
+const lower = s => s.replace(/^\w/, c => c.toLowerCase());
+const who = a => TEAM[a] || {name: a.replace(/-/g, " ").replace(/^\w/, c => c.toUpperCase()), role: "Agent", at: 8, tint: "--soft",
+  skin: "#E8B992", hair: "#2B2118", look: "short", acc: "", doing: "is working"};
+const agentOf = i => (i.step || "").replace(/-r\d+$/, "");
+const stageOf = i => i.state === "done" ? 8 : i.step ? who(agentOf(i)).at : (STAGE_AT[i.stage] ?? who(i.last_agent || "intake").at);
+const open = i => ["waiting", "running", "interrupted"].includes(i.state);
+const sentBack = v => /^(fail|changes|block)$/i.test(v || "");
+function said(v) {
+  return {pass: "Passed it", fail: "Sent it back", changes: "Asked for changes", approve: "Approved it", block: "Blocked it",
+    ok: "Done", bug: "Sorted it as a bug", feature: "Sorted it as a feature", change: "Sorted it as a change",
+    security: "Flagged security", tech_debt: "Sorted it as tech debt", merged: "Merged it", pr: "Opened the pull request",
+    branch: "Pushed the branch", local: "Kept it local", confirmed: "Confirmed the risk", contain: "Contained it",
+    none: "Found no risk", unreachable: "Could not reach the app"}[String(v || "").toLowerCase()] || (v ? String(v) : "Done");
+}
+
+/* faces: drawn in SVG, never emoji */
+function face(agent, size = "", badge = "") {
+  const p = who(agent), h = p.hair, k = p.skin, ink = "#16180F";
+  const hairBack = {bun: `<circle cx="32" cy="13" r="7" fill="${h}"/>`, ponytail: `<path d="M46 24q12 6 6 24q-4-10-9-14z" fill="${h}"/>`,
+    bob: `<path d="M13 36q-1-22 19-22t19 22v10h-7V30H20v16h-7z" fill="${h}"/>`}[p.look] || "";
+  const hairTop = {
+    short: `<path d="M15 33q-1-17 17-17t17 17q-5-9-17-9t-17 9z" fill="${h}"/>`,
+    bun: `<path d="M15 33q-1-17 17-17t17 17q-5-9-17-9t-17 9z" fill="${h}"/>`,
+    ponytail: `<path d="M15 33q-1-17 17-17t17 17q-6-10-17-10t-17 10z" fill="${h}"/>`,
+    bob: `<path d="M15 31q0-15 17-15t17 15q-8-8-17-8t-17 8z" fill="${h}"/>`,
+    curly: [14, 20, 27, 34, 41, 48].map((x, n) => `<circle cx="${x + 1}" cy="${n % 2 ? 19 : 22}" r="6" fill="${h}"/>`).join(""),
+    spiky: `<path d="M15 31l2-12 5 6 4-10 5 8 5-9 4 8 5-6 2 15q-7-7-16-7t-16 7z" fill="${h}"/>`}[p.look] || "";
+  const acc = {
+    hardhat: `<path d="M14 30q0-16 18-16t18 16z" fill="#FFC83D"/><rect x="9" y="28" width="46" height="5" rx="2.5" fill="#F2A91B"/><rect x="30" y="14" width="4" height="15" rx="2" fill="#F2A91B"/>`,
+    glasses: `<g fill="rgba(255,255,255,.35)" stroke="${ink}" stroke-width="1.8"><circle cx="25.5" cy="36" r="5.4"/><circle cx="38.5" cy="36" r="5.4"/></g><path d="M30.9 36h2.2" stroke="${ink}" stroke-width="1.8"/>`,
+    magnifier: `<circle cx="49" cy="47" r="6" fill="#E4EBFF" stroke="${ink}" stroke-width="2.4"/><path d="M53 51l5 5" stroke="${ink}" stroke-width="3.2" stroke-linecap="round"/>`,
+    beret: `<ellipse cx="29" cy="20" rx="16" ry="6.5" fill="#E5484D"/><circle cx="30" cy="13.5" r="2.2" fill="#E5484D"/>`,
+    cap: `<path d="M15 29q1-14 17-14t17 14z" fill="#2F3A56"/><path d="M44 26h10a3 3 0 010 6H44z" fill="#2F3A56"/><path d="M32 18l4 2v3q0 3-4 5q-4-2-4-5v-3z" fill="#C6F24E"/>`,
+    headset: `<path d="M14 35q0-20 18-20t18 20" stroke="${ink}" stroke-width="3" fill="none"/><rect x="10" y="31" width="7" height="11" rx="3.5" fill="${ink}"/><rect x="47" y="31" width="7" height="11" rx="3.5" fill="${ink}"/><path d="M50 41q-2 7-10 7" stroke="${ink}" stroke-width="2" fill="none" stroke-linecap="round"/>`,
+    detective: `<ellipse cx="32" cy="22" rx="21" ry="4.5" fill="#7A5230"/><path d="M20 22q1-13 12-13t12 13z" fill="#8B5E3C"/><rect x="20" y="18" width="24" height="3" fill="${ink}"/>`,
+    mortar: `<path d="M32 9l21 7-21 7-21-7z" fill="${ink}"/><rect x="22" y="17" width="20" height="6" rx="1" fill="${ink}"/><path d="M51 16v11" stroke="#FFC83D" stroke-width="2"/>`,
+  }[p.acc] || "";
+  const b = badge === "ok" ? `<span class="badge ok"><svg viewBox="0 0 12 12"><path d="M2.5 6.5l2.3 2.3L9.5 3.8" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>`
+    : badge === "back" ? `<span class="badge back"><svg viewBox="0 0 12 12"><path d="M9 6H3m0 0l2.5-2.5M3 6l2.5 2.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>` : "";
+  return `<span class="tile ${size} ${badge === "on" ? "on" : ""}" style="background:var(${p.tint})" aria-hidden="true">
+    <svg viewBox="7 7 50 52">${hairBack}<circle cx="32" cy="36" r="17" fill="${k}"/>${hairTop}
+      <g class="eyes" fill="${ink}"><ellipse cx="25.5" cy="36" rx="2.2" ry="2.6"/><ellipse cx="38.5" cy="36" rx="2.2" ry="2.6"/></g>
+      <circle cx="21.5" cy="42" r="3" fill="#FF7A6B" opacity=".3"/><circle cx="42.5" cy="42" r="3" fill="#FF7A6B" opacity=".3"/>
+      <path d="M27 43.5q5 4 10 0" stroke="${ink}" stroke-width="2" fill="none" stroke-linecap="round"/>${acc}</svg>${b}</span>`;
+}
+
+function progress(i) {
+  const at = stageOf(i);
+  return `<div class="prog"><div class="segs" aria-hidden="true">${STAGES.map((_, k) =>
+    `<span class="${i.state === "done" ? "" : k < at ? "past" : k === at ? "now" : ""}"></span>`).join("")}</div>
+    <small>${i.state === "done" ? "Every step done" : `Step ${at + 1} of 9 · ${STAGES[at]}`}</small></div>`;
+}
+
+function crew(i) {
+  const seen = new Map();
+  for (const s of i.steps || []) if (s.agent !== "pipeline") seen.set(s.agent, s.verdict);
+  const cur = agentOf(i);
+  if (cur && !seen.has(cur)) seen.set(cur, null);
+  return [...seen].map(([a, v]) => {
+    const p = who(a), on = a === cur;
+    return `<span class="who ${on ? "on" : ""}">${face(a, "xs", on ? "" : sentBack(v) ? "back" : "ok")}
+      <span class="tx"><b>${esc(p.name)}</b><small>${esc(p.role)} · ${esc(on ? "working now" : lower(said(v)))}</small></span></span>`;
+  }).join("");
+}
+
+function nowLine(i) {
+  if (i.state === "waiting") return `<div class="ask"><p><b>A question for you.</b> ${esc(i.question || "")}</p></div>`;
+  if (i.state === "interrupted") return `<div class="now"><p><b>Paused.</b> It stopped when the factory did, and carries on when you resume it.</p></div>`;
+  if (i.state !== "running") return "";
+  const a = agentOf(i);
+  if (!a) return `<div class="now"><p><b>Running the tests</b> on the change, in a sandbox with no network.</p></div>`;
+  const p = who(a);
+  return `<div class="now">${face(a, "sm", "on")}<p><b>${esc(p.name)}</b>, the ${esc(p.role.toLowerCase())}, ${esc(p.doing)}.
+    <small>Working for ${ago(i.step_since)} · round ${i.rounds}</small></p></div>`;
+}
+
+function job(i) {
+  const [kind, tint] = KIND[i.type] || [i.type, "--soft"];
+  const prs = (i.finished || "").match(/https:\/\/[^\s,]+/g) || [];
+  return `<article class="job ${esc(i.state)}">
+    <div class="top"><span class="kind" style="background:var(${tint})">${esc(kind)}</span>
+      <span class="state ${esc(i.state)}"><i></i>${esc(STATE[i.state] || i.state)}</span>
+      <span class="meta">${money(i.cost)} · ${i.state === "done" ? "finished " + ago(i.last_at || i.created_at) + " ago" : "started " + ago(i.created_at) + " ago"}${i.mine ? "" : " · " + esc(i.owner)}</span></div>
+    <h2>${esc(i.title)}</h2>
+    ${i.request ? `<p class="trigger"><b>Asked for</b>${esc(i.request)}</p>` : ""}
+    ${nowLine(i)}
+    ${i.steps && i.steps.some(s => s.agent !== "pipeline") ? `<div class="crew">${crew(i)}</div>` : ""}
+    ${progress(i)}
+    <div class="foot">
+      ${i.state === "waiting" && i.mine ? `<button class="btn primary" data-id="${esc(i.id)}">Answer</button>` : ""}
+      <button class="btn quiet" data-id="${esc(i.id)}">See how it went</button>
+      ${prs.map(u => `<a class="btn dark" href="${esc(u.replace(/[.]$/, ""))}" target="_blank" rel="noopener">Open the pull request</a>`).join("")}
+    </div></article>`;
+}
+
+function render() {
+  const need = items.filter(i => i.state === "waiting"), run = items.filter(i => ["running", "interrupted"].includes(i.state));
+  const done = items.filter(i => !open(i));
+  $("c-all").textContent = items.length; $("c-need").textContent = need.length; $("c-run").textContent = run.length; $("c-done").textContent = done.length;
+  $("headline").textContent = need.length
+    ? `${count(need.length)} ${need.length === 1 ? "thing needs" : "things need"} you.` + (run.length ? ` ${count(run.length)} more in progress.` : "")
+    : run.length ? `${count(run.length)} ${run.length === 1 ? "thing" : "things"} in progress. Nothing needs you.` : "All quiet. Nothing in progress.";
+  const shown = {all: items, need, run, done}[filter].slice(0, 40);
+  $("list").innerHTML = shown.map(job).join("") || `<div class="empty">${{need: "Nothing is waiting on you.", run: "Nothing is in progress.",
+    done: "Nothing has finished yet.", all: "No requests yet. Send one with factory submit."}[filter]}</div>`;
+  team();
+}
+
+function team() {
+  const busy = Object.fromEntries(items.filter(i => i.step).map(i => [agentOf(i), i]));
+  const today = agentData ? agentData.agents : [];
+  const names = [...new Set([...Object.keys(busy), ...today.map(a => a.agent)])].filter(a => a !== "pipeline")
+    .sort((a, b) => (b in busy) - (a in busy) || who(a).at - who(b).at);
+  const spend = agentData ? agentData.spend : 0;
+  $("spend").textContent = money(spend) + " today";
+  const done = items.filter(i => i.state === "done" && (now - new Date(i.last_at || i.created_at)) < 864e5).length;
+  $("subline").textContent = names.length
+    ? `${count(names.length)} ${names.length === 1 ? "teammate" : "teammates"} worked in the last day and spent ${money(spend)}.` +
+      (done ? ` ${count(done)} ${done === 1 ? "request" : "requests"} finished.` : "")
+    : "No one has worked in the last day.";
+  $("team").classList.toggle("busy", Object.keys(busy).length > 0);
+  $("team").innerHTML = names.map(a => { const p = who(a), b = busy[a];
+    return `<button class="mate ${b ? "" : "idle"}" ${b ? `data-id="${esc(b.id)}"` : "tabindex=\"-1\""} title="${esc(p.role + (b ? ", " + p.doing + ": " + b.title : ", not working right now"))}">
+      ${face(a, "", b ? "on" : "")}<span class="nm">${esc(p.name)}</span><span class="rl">${esc(p.role)}</span></button>`; }).join("");
+}
+
+async function loadItems() {
+  try { const r = await (await fetch("/api/items")).json(); items = r.items; now = new Date(r.now); $("live").className = "pill"; $("live").lastChild.textContent = "Live"; }
+  catch { $("live").className = "pill off"; $("live").lastChild.textContent = "Offline"; return; }
+  render();
+  if (sel) drawer();
+}
+async function loadAgents() { try { agentData = await (await fetch("/api/agents")).json(); team(); } catch {} }
+
+/* drawer */
+async function drawer() {
+  const i = items.find(x => x.id === sel); if (!i) return;
+  const [kind, tint] = KIND[i.type] || [i.type, "--soft"];
+  $("d-title").textContent = i.title;
+  $("d-top").innerHTML = `<span class="kind" style="background:var(${tint})">${esc(kind)}</span><span class="state ${esc(i.state)}"><i></i>${esc(STATE[i.state] || i.state)}</span>
+    <span class="meta">${money(i.cost)} · round ${i.rounds}</span>`;
+  $("d-prog").innerHTML = progress(i);
+  const ta = $("answer");
+  if (ta && (document.activeElement === ta || ta.value)) return;
+  const t = await (await fetch("/api/item/" + encodeURIComponent(sel))).json();
+  const per = {};
+  for (const r of t.runs) { const x = per[r.agent] ||= {cost: 0, seconds: 0, runs: 0}; x.cost += r.cost || 0; x.seconds += r.seconds; x.runs++; }
+  $("d-body").innerHTML = `
+    ${i.finished ? `<div class="fin">${links(i.finished)}</div>` : ""}
+    ${i.state === "waiting" && i.question ? `<section class="ask"><p style="display:block"><b>A question for you.</b> ${links(i.question)}</p>
+      ${i.mine ? `<label class="eyebrow" for="answer">Your answer</label><textarea id="answer" placeholder="A decision, guidance or a missing detail. Work carries on from where it stopped."></textarea>
+      <div class="foot"><button class="btn primary" id="send">Send answer</button><button class="btn quiet" id="stop">Stop this request</button><span class="err" id="err" role="alert"></span></div>` : ""}</section>` : ""}
+    ${i.request ? `<section><h3>What was asked</h3><p class="full">${esc(i.request)}</p></section>` : ""}
+    <section><h3>How it went</h3><ol class="tl">${t.steps.filter(s => s.agent !== "pipeline").map(s => { const p = who(s.agent);
+      return `<li>${face(s.agent, "xs", sentBack(s.verdict) ? "back" : "ok")}
+        <div><b>${esc(p.name)}</b> <span style="color:var(--ink-64)">· ${esc(p.role)}</span><small>${esc(said(s.verdict))} · ${new Date(s.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}</small></div>
+        ${s.file ? `<button class="doclink" data-doc="${esc(s.file)}">Read</button>` : "<span></span>"}</li>`; }).join("") || "<li>Nothing yet.</li>"}</ol></section>
+    <section><h3>Time and cost</h3><div class="costs">${Object.entries(per).map(([a, x]) =>
+      `<div><b>${esc(who(a).name)} <span>· ${esc(who(a).role)}</span></b><span>${x.runs} ${x.runs === 1 ? "run" : "runs"} · ${Math.max(1, Math.round(x.seconds / 60))} min · ${money(x.cost)}</span></div>`).join("")}</div></section>
+    <section><h3>Documents</h3><div class="docs">${t.docs.map(d => `<button data-doc="${esc(d)}" class="${d === docOpen ? "on" : ""}">${esc(d.replace(/\.(md|log|txt|json)$/, "").replace(/-r(\d+)$/, ", round $1").replace(/-/g, " "))}</button>`).join("") || `<span style="color:var(--ink-64)">None yet.</span>`}</div><div id="doc"></div></section>`;
+  if (docOpen) showDoc(docOpen, false);
+}
+async function showDoc(name, scroll = true) {
+  docOpen = name;
+  document.querySelectorAll(".docs button").forEach(b => b.classList.toggle("on", b.dataset.doc === name));
+  const r = await fetch(`/doc/${encodeURIComponent(sel)}/${encodeURIComponent(name)}`);
+  const text = r.ok ? await r.text() : "Not available.";
+  const el = $("doc"); if (!el) return;
+  if (md && name.endsWith(".md")) { el.className = "doc"; el.innerHTML = md(text); } else { el.className = "doc raw"; el.textContent = text; }
+  if (scroll) el.scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+function openItem(id) {
+  sel = id; docOpen = null; $("d-body").innerHTML = "";
+  $("drawer").classList.add("on"); $("scrim").classList.add("on"); $("drawer").setAttribute("aria-hidden", "false");
+  drawer(); setTimeout(() => ($("answer") || $("d-close")).focus(), 80);
+}
+function closeDrawer() { sel = null; $("drawer").classList.remove("on"); $("scrim").classList.remove("on"); $("drawer").setAttribute("aria-hidden", "true"); }
+async function send(text) {
+  const ta = $("answer"); text = text || ta.value.trim();
+  if (!text) { $("err").textContent = "Write an answer first."; return; }
+  document.querySelectorAll("#d-body .btn").forEach(b => b.disabled = true);
+  const r = await fetch("/answer", {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"},
+    body: new URLSearchParams({token: TOKEN, item: sel, text})});
+  if (r.ok) { if (ta) ta.value = ""; $("d-body").innerHTML = ""; await loadItems(); }
+  else { $("err").textContent = (await r.json()).error; document.querySelectorAll("#d-body .btn").forEach(b => b.disabled = false); }
+}
+document.addEventListener("click", e => {
+  const f = e.target.closest("[data-f]");
+  if (f) { filter = f.dataset.f; document.querySelectorAll("[data-f]").forEach(b => b.setAttribute("aria-selected", b === f)); return render(); }
+  const c = e.target.closest("[data-id]"); if (c) return openItem(c.dataset.id);
+  const d = e.target.closest("[data-doc]"); if (d) return showDoc(d.dataset.doc);
+  if (e.target.id === "send") return send();
+  if (e.target.id === "stop") return send("stop");
+});
+$("d-close").onclick = closeDrawer; $("scrim").onclick = closeDrawer;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && sel) closeDrawer(); });
+
+/* agents write the documents, so their HTML is sanitised; without the sanitiser they stay plain text */
+(async () => { try {
+  const [{marked}, {default: DOMPurify}] = await Promise.all([import("https://cdn.jsdelivr.net/npm/marked/+esm"), import("https://cdn.jsdelivr.net/npm/dompurify/+esm")]);
+  md = t => DOMPurify.sanitize(marked.parse(t)); } catch {} })();
+
+loadItems(); loadAgents();
+setInterval(loadItems, 3000); setInterval(loadAgents, 15000);
+</script>
+</body>
+</html>

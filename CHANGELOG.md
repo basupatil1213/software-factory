@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Dashboard redesign:** one card per request, with what was asked, its status, the agent at work and a line for each agent who worked on it. Every agent has a name, a role and a drawn face; the team strip at the top lifts whoever is working now. Each request opens into its story, time and cost per agent, and rendered documents (sanitised).
 - **Fixed:** with `finish: branch` or `pr`, the code reviewer's diff was taken against your local base, so when it was behind the remote, teammates' merged work showed up as part of the change. The diff now starts where the item started.
 - **`factory dashboard`:** a page on this machine (127.0.0.1 only) that refreshes itself: every item with its stage, round, cost and age, the agent working now and for how long, each step with its verdict and document, each agent run with its time and cost, and an answer box for waiting items. It reads the status database and the work folder, so there is nothing new to run.
 - **Notifications:** a desktop notification when an item waits on you, finishes or fails, and a Slack message if `notify.slack_webhook_env` names a webhook. A security item's message carries no details.

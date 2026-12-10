@@ -82,3 +82,15 @@ def test_a_slack_message_goes_only_where_the_config_names_a_webhook(monkeypatch,
     monkeypatch.setenv("TEAM_HOOK", "https://hooks.example/1")
     notify.send(cfg, "Done: x", "PR")
     assert no_notifications == [("Done: x", "PR")]
+
+
+def test_the_agents_panel_sums_the_last_days_runs_for_this_project(site):
+    base, _ = site
+    from datetime import datetime, timedelta, timezone
+    t = datetime.now(timezone.utc)
+    for item, cost in (("i1", 0.5), ("i1", 0.25), ("other", 9.0)):
+        status.log_run(item_id=item, agent="builder", model="m", instructions_version="v", status="ok",
+                       cost_usd=cost, started_at=t - timedelta(seconds=30))
+    r = json.loads(get(base + "/api/agents")[1])
+    assert r["agents"] == [{"agent": "builder", "runs": 2, "cost": 0.75, "seconds": pytest.approx(60, abs=5)}]
+    assert r["spend"] == 0.75
