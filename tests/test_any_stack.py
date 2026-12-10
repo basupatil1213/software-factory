@@ -155,3 +155,10 @@ def test_a_pr_item_starts_from_the_remotes_latest_base(tmp_path, monkeypatch):
     assert "teammate.py" in files and not (repo / "teammate.py").exists()  # your clone is untouched
     diffs = "".join(p.read_text() for p in (cfg.root / "work" / item).glob("diff*.patch"))
     assert diffs and "teammate.py" not in diffs  # the reviewer sees only this change
+
+
+def test_agent_commands_never_go_to_the_background():
+    from pipeline import runner
+    env = runner.ISOLATION_ENV
+    assert env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
+    assert int(env["BASH_MAX_TIMEOUT_MS"]) >= 30 * 60_000  # a long suite finishes in the foreground

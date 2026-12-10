@@ -33,7 +33,14 @@ Your skills teach method. They were written for a chat with a person, and you ru
 WEB_TOOLS = ["WebFetch", "WebSearch"]
 # No claude.ai connectors, other MCP servers or auto memory: an agent sees only its own tools.
 # This also cuts each turn from about 60k tokens of context to about 2k.
-ISOLATION_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+# A test suite can take longer than Claude Code's 10-minute command limit. Past it the command moved to the
+# background, where the agent could not read its result and the step sat waiting on it. Commands now run in
+# the foreground for up to an hour, and nothing runs in the background.
+COMMAND_MINUTES = 60
+ISOLATION_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+                 "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+                 "BASH_DEFAULT_TIMEOUT_MS": str(COMMAND_MINUTES * 60_000),
+                 "BASH_MAX_TIMEOUT_MS": str(COMMAND_MINUTES * 60_000)}
 SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|KEY|CREDENTIAL|AUTH|DATABASE_URL|_DSN|COOKIE|SESSION|WEBHOOK|^GH_|^GITHUB_|^AWS_|"
                          r"^AZURE_|^GOOGLE_|^PG", re.I)
 
@@ -192,7 +199,9 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
     started, calls, result, error = datetime.now(timezone.utc), [], None, None
     # A connection cut off (the laptop slept or went offline) must not hold the item for ever. Only time with
     # no message counts, and macOS's monotonic clock stops while asleep, so a sleep alone never trips it.
-    minutes = spec.get("idle_minutes", 10)
+    # A command runs with no message for up to COMMAND_MINUTES, so the wait covers it.
+    # ponytail: a cut connection is noticed only after this long; watch tool calls if that matters.
+    minutes = spec.get("idle_minutes", COMMAND_MINUTES + 5)
     stream = query(prompt=prompt, options=opts).__aiter__()
     try:
         while True:

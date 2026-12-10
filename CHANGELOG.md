@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Long test suites:** agents' commands run in the foreground for up to an hour and never in the background. A suite past Claude Code's 10-minute limit used to move to the background, where the Builder could not read its result, and the step then stalled.
 - **`repos.<name>.commands`:** extra commands a Builder may run in that repo (a code generator, a baseline script). Before, a fix that needed one stopped half done.
 - **Resume rebuilds a missing worktree** from the item's branch, so an item whose worktree was removed still carries on.
 - **Crashes no longer lose work:** an unexpected error (the agent SDK, the network, a bug in the factory) now leaves the item interrupted with its worktree, and `factory resume` carries on from the last finished step. Only a deliberate failure fails it.
