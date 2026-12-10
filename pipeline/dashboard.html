@@ -97,6 +97,7 @@ a{color:var(--ink)}
 .who b{font-weight:900;font-size:14px}
 .who small{font-size:12.5px;color:var(--ink-64)}
 .who.on{background:#F1FBD3}
+button.who{border:0;cursor:pointer;font:inherit;text-align:left}button.who:hover{background:var(--quiet)}
 .prog{display:grid;gap:8px}
 .segs{display:grid;grid-template-columns:repeat(9,1fr);gap:5px}
 .segs span{height:8px;border-radius:999px;background:var(--quiet)}
@@ -129,8 +130,11 @@ a{color:var(--ink)}
 textarea{width:100%;min-height:96px;font:inherit;font-size:15px;padding:12px 14px;border:0;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px #F0D2B5;resize:vertical}
 .err{color:#B42318;font-size:14px}
 .tl{list-style:none;margin:0;padding:0;display:grid;gap:2px}
-.tl li{display:grid;grid-template-columns:34px 1fr auto;gap:12px;align-items:center;padding:8px 10px;border-radius:14px}
-.tl li:hover{background:var(--ground)}
+.tl .row{display:grid;grid-template-columns:34px 1fr auto;gap:12px;align-items:center;padding:8px 10px;border-radius:14px;width:100%;border:0;background:none;text-align:left}
+.tl button.row:hover,.tl li.open .row{background:var(--ground)}
+.tl .chev{width:30px;height:30px;border-radius:50%;background:var(--quiet);display:grid;place-items:center;transition:transform .2s}
+.tl li.open .chev{transform:rotate(180deg);background:var(--ink);color:#fff}
+.tl .doc{margin:6px 0 10px 56px}
 .tl b{font-weight:900;font-size:14.5px}.tl small{display:block;color:var(--ink-64);font-size:13px}
 .tl .doclink{border:0;background:var(--quiet);border-radius:999px;height:32px;padding:0 13px;font-weight:700;font-size:13px}
 .costs{display:grid}
@@ -214,7 +218,7 @@ const KIND = {feature: ["Feature", "--t-sleep"], change: ["Change", "--t-lab"], 
 const STATE = {running: "In progress", interrupted: "Paused", waiting: "Needs you", done: "Done", failed: "Failed", stopped: "Stopped"};
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 
-let items = [], agentData = null, now = new Date(), filter = "all", sel = null, docOpen = null, md = null;
+let items = [], agentData = null, now = new Date(), filter = "all", sel = null, docOpen = null, readOpen = null, lastSig = null, md = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const links = s => esc(s).replace(/https:\/\/[^\s,)]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
@@ -282,8 +286,8 @@ function crew(i) {
   if (cur && !seen.has(cur)) seen.set(cur, null);
   return [...seen].map(([a, v]) => {
     const p = who(a), on = a === cur;
-    return `<span class="who ${on ? "on" : ""}">${face(a, "xs", on ? "" : sentBack(v) ? "back" : "ok")}
-      <span class="tx"><b>${esc(p.name)}</b><small>${esc(p.role)} · ${esc(on ? "working now" : lower(said(v)))}</small></span></span>`;
+    return `<button class="who ${on ? "on" : ""}" data-id="${esc(i.id)}" data-agent="${esc(a)}" title="Read what ${esc(p.name)} wrote">${face(a, "xs", on ? "" : sentBack(v) ? "back" : "ok")}
+      <span class="tx"><b>${esc(p.name)}</b><small>${esc(p.role)} · ${esc(on ? "working now" : lower(said(v)))}</small></span></button>`;
   }).join("");
 }
 
@@ -367,6 +371,9 @@ async function drawer() {
   const ta = $("answer");
   if (ta && (document.activeElement === ta || ta.value)) return;
   const t = await (await fetch("/api/item/" + encodeURIComponent(sel))).json();
+  const sig = [i.state, i.question, i.finished, t.steps.length, t.runs.length, t.docs.length].join("|");
+  if (sig === lastSig) return;  // nothing new: keep what is open and where you scrolled
+  lastSig = sig;
   const per = {};
   for (const r of t.runs) { const x = per[r.agent] ||= {cost: 0, seconds: 0, runs: 0}; x.cost += r.cost || 0; x.seconds += r.seconds; x.runs++; }
   $("d-body").innerHTML = `
@@ -375,14 +382,30 @@ async function drawer() {
       ${i.mine ? `<label class="eyebrow" for="answer">Your answer</label><textarea id="answer" placeholder="A decision, guidance or a missing detail. Work carries on from where it stopped."></textarea>
       <div class="foot"><button class="btn primary" id="send">Send answer</button><button class="btn quiet" id="stop">Stop this request</button><span class="err" id="err" role="alert"></span></div>` : ""}</section>` : ""}
     ${i.request ? `<section><h3>What was asked</h3><p class="full">${esc(i.request)}</p></section>` : ""}
-    <section><h3>How it went</h3><ol class="tl">${t.steps.filter(s => s.agent !== "pipeline").map(s => { const p = who(s.agent);
-      return `<li>${face(s.agent, "xs", sentBack(s.verdict) ? "back" : "ok")}
-        <div><b>${esc(p.name)}</b> <span style="color:var(--ink-64)">· ${esc(p.role)}</span><small>${esc(said(s.verdict))} · ${new Date(s.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}</small></div>
-        ${s.file ? `<button class="doclink" data-doc="${esc(s.file)}">Read</button>` : "<span></span>"}</li>`; }).join("") || "<li>Nothing yet.</li>"}</ol></section>
+    <section><h3>How it went</h3><p style="color:var(--ink-64);font-size:14px;margin:-4px 0 10px">Tap an agent to read what they wrote.</p><ol class="tl">${t.steps.filter(s => s.agent !== "pipeline").map(s => { const p = who(s.agent);
+      const inner = `${face(s.agent, "xs", sentBack(s.verdict) ? "back" : "ok")}
+        <div><b>${esc(p.name)}</b> <span style="color:var(--ink-64)">· ${esc(p.role)}</span><small>${esc(said(s.verdict))} · ${new Date(s.at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}</small></div>`;
+      return s.file ? `<li data-step="${esc(s.file)}"><button class="row" data-read="${esc(s.file)}" aria-expanded="false">${inner}
+          <span class="chev" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></span></button><div class="slot"></div></li>`
+        : `<li><div class="row">${inner}<span></span></div></li>`; }).join("") || "<li>Nothing yet.</li>"}</ol></section>
     <section><h3>Time and cost</h3><div class="costs">${Object.entries(per).map(([a, x]) =>
       `<div><b>${esc(who(a).name)} <span>· ${esc(who(a).role)}</span></b><span>${x.runs} ${x.runs === 1 ? "run" : "runs"} · ${Math.max(1, Math.round(x.seconds / 60))} min · ${money(x.cost)}</span></div>`).join("")}</div></section>
     <section><h3>Documents</h3><div class="docs">${t.docs.map(d => `<button data-doc="${esc(d)}" class="${d === docOpen ? "on" : ""}">${esc(d.replace(/\.(md|log|txt|json)$/, "").replace(/-r(\d+)$/, ", round $1").replace(/-/g, " "))}</button>`).join("") || `<span style="color:var(--ink-64)">None yet.</span>`}</div><div id="doc"></div></section>`;
   if (docOpen) showDoc(docOpen, false);
+  if (readOpen) read(readOpen, false, true);
+}
+async function render_md(el, name, text) {
+  if (md && name.endsWith(".md")) { el.className = "doc"; el.innerHTML = md(text); } else { el.className = "doc raw"; el.textContent = text; }
+}
+async function read(name, scroll = true, keep = false) {
+  const li = [...document.querySelectorAll(".tl li[data-step]")].find(l => l.dataset.step === name);
+  document.querySelectorAll(".tl li.open").forEach(l => { if (l !== li || !keep) { l.classList.remove("open"); l.querySelector(".slot").innerHTML = ""; l.querySelector(".row").setAttribute("aria-expanded", "false"); } });
+  if (!li || (readOpen === name && !keep)) { readOpen = null; return; }
+  readOpen = name; li.classList.add("open"); li.querySelector(".row").setAttribute("aria-expanded", "true");
+  const r = await fetch(`/doc/${encodeURIComponent(sel)}/${encodeURIComponent(name)}`);
+  const el = document.createElement("div"); render_md(el, name, r.ok ? await r.text() : "Not available.");
+  li.querySelector(".slot").replaceChildren(el);
+  if (scroll) li.scrollIntoView({behavior: "smooth", block: "start"});
 }
 async function showDoc(name, scroll = true) {
   docOpen = name;
@@ -393,10 +416,14 @@ async function showDoc(name, scroll = true) {
   if (md && name.endsWith(".md")) { el.className = "doc"; el.innerHTML = md(text); } else { el.className = "doc raw"; el.textContent = text; }
   if (scroll) el.scrollIntoView({behavior: "smooth", block: "nearest"});
 }
-function openItem(id) {
-  sel = id; docOpen = null; $("d-body").innerHTML = "";
+async function openItem(id, agent) {
+  sel = id; docOpen = null; readOpen = null; lastSig = null; $("d-body").innerHTML = "";
   $("drawer").classList.add("on"); $("scrim").classList.add("on"); $("drawer").setAttribute("aria-hidden", "false");
-  drawer(); setTimeout(() => ($("answer") || $("d-close")).focus(), 80);
+  await drawer(); setTimeout(() => ($("answer") || $("d-close")).focus(), 80);
+  if (agent) {  // the agent's latest document
+    const rows = [...document.querySelectorAll(".tl li[data-step]")].filter(l => l.dataset.step.replace(/(-r\d+)?\.md$/, "").replace(/-gate\d*$/, "") === agent);
+    if (rows.length) read(rows[rows.length - 1].dataset.step);
+  }
 }
 function closeDrawer() { sel = null; $("drawer").classList.remove("on"); $("scrim").classList.remove("on"); $("drawer").setAttribute("aria-hidden", "true"); }
 async function send(text) {
@@ -405,13 +432,14 @@ async function send(text) {
   document.querySelectorAll("#d-body .btn").forEach(b => b.disabled = true);
   const r = await fetch("/answer", {method: "POST", headers: {"Content-Type": "application/x-www-form-urlencoded"},
     body: new URLSearchParams({token: TOKEN, item: sel, text})});
-  if (r.ok) { if (ta) ta.value = ""; $("d-body").innerHTML = ""; await loadItems(); }
+  if (r.ok) { if (ta) ta.value = ""; $("d-body").innerHTML = ""; lastSig = null; await loadItems(); }
   else { $("err").textContent = (await r.json()).error; document.querySelectorAll("#d-body .btn").forEach(b => b.disabled = false); }
 }
 document.addEventListener("click", e => {
   const f = e.target.closest("[data-f]");
   if (f) { filter = f.dataset.f; document.querySelectorAll("[data-f]").forEach(b => b.setAttribute("aria-selected", b === f)); return render(); }
-  const c = e.target.closest("[data-id]"); if (c) return openItem(c.dataset.id);
+  const c = e.target.closest("[data-id]"); if (c) return openItem(c.dataset.id, c.dataset.agent);
+  const rd = e.target.closest("[data-read]"); if (rd) return read(rd.dataset.read);
   const d = e.target.closest("[data-doc]"); if (d) return showDoc(d.dataset.doc);
   if (e.target.id === "send") return send();
   if (e.target.id === "stop") return send("stop");
