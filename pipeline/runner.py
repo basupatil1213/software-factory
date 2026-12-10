@@ -178,7 +178,8 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
                              **({"allowUnixSockets": [s]} if cfg.docker and (s := sandbox.docker_socket()) else {})}},
         settings=json.dumps({"permissions": {"deny": [f"Read({g})" for g in guard.SECRET_GLOBS],
                                              "allow": [f"Edit(/{cache}/**)"]}}),  # sandbox write access
-        max_turns=spec.get("max_turns", 30), max_budget_usd=cfg.budget_for(agent),
+        max_turns=getattr(cfg.agents.get(agent), "max_turns", None) or spec.get("max_turns", 30),
+        max_budget_usd=cfg.budget_for(agent),
         setting_sources=[], strict_mcp_config=True,
         env=hidden_env() | ISOLATION_ENV | sandbox.cache_env(cache) | {"GBRAIN_HOME": str(cfg.knowledge_home)} |
             ({"DOCKER_HOST": f"unix://{s}"} if cfg.docker and (s := sandbox.docker_socket()) else {}),

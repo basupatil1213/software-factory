@@ -73,6 +73,7 @@ Every agent is on by default.
 - The Security Reviewer can be turned off only with `risk_accepted: true`.
 - A reviewer can't be on while its maker is off (Design Reviewer needs Product Designer; Architecture Reviewer needs Solution Architect).
 - `instead: you` marks a stage as yours in `factory check`; the pipeline skips an agent that is off either way for now.
+- `max_turns` raises or lowers how many steps one agent run may take, for example `bug-investigator: { max_turns: 80 }` for a large codebase. The default is in each agent's file (10 to 60). An agent that runs out stops the item.
 - `loops.max_rounds` caps each maker and reviewer pair (default 3). Past the cap, the item waits on you with the last findings.
 
 `factory check` prints the path each work type takes with your choices.

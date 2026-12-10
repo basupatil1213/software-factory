@@ -103,3 +103,13 @@ def test_qa_up_needs_a_repo_with_a_run_command(tmp_path):
     with pytest.raises(config.ConfigError) as e:
         config.load(tmp_path / "factory.yaml")
     assert "a is not a repo with a run command" in str(e.value) and "needs an http(s) URL" in str(e.value)
+
+
+def test_an_agents_turn_limit_can_be_raised(tmp_path):
+    (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\n"
+                                           "agents:\n  bug-investigator: { max_turns: 80 }\n")
+    assert config.load(tmp_path / "factory.yaml").agents["bug-investigator"].max_turns == 80
+    (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\n"
+                                           "agents:\n  builder: { max_turns: lots }\n")
+    with pytest.raises(config.ConfigError, match="max_turns"):
+        config.load(tmp_path / "factory.yaml")

@@ -79,6 +79,7 @@ class Agent:
     on: bool = True
     instead: str = "skip"  # "you" or "skip" when off
     risk_accepted: bool = False
+    max_turns: int | None = None  # None: the agent file's own limit
 
 
 @dataclass
@@ -127,8 +128,11 @@ def _agent(name: str, raw) -> Agent:
         return Agent(on=raw)
     if isinstance(raw, dict):
         on = raw.get("on", raw.get(True, True))  # `on:` as a key also loads as True
+        turns = raw.get("max_turns")
+        if turns is not None and not (isinstance(turns, int) and turns > 0):
+            raise ConfigError(f"agents.{name}.max_turns: expected a positive number, got {turns!r}")
         return Agent(on=bool(on), instead=raw.get("instead", "skip"),
-                     risk_accepted=bool(raw.get("risk_accepted", False)))
+                     risk_accepted=bool(raw.get("risk_accepted", False)), max_turns=turns)
     raise ConfigError(f"agents.{name}: expected on, off or a mapping, got {raw!r}")
 
 
