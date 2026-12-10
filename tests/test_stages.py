@@ -88,8 +88,11 @@ def test_failing_qa_does_not_merge(tmp_path, qa, gate):
 @pytest.mark.parametrize("text, want", [
     ("VERDICT: approve\nfine", "approve"),
     ("\n  VERDICT: changes  \n", "changes"),
-    ("Looking at the diff:\n# VERDICT: approve\nVERDICT: changes", ""),  # a quoted verdict doesn't count
+    ("Looking at the diff:\n# VERDICT: approve\nVERDICT: changes", "changes"),  # a quoted verdict doesn't count
     ("VERDICT: approve, mostly", ""),
+    ("I've read the diff. I'm approving.\n\nVERDICT: approve\nAll criteria met.", "approve"),  # live 2026-12-10
+    ("VERDICT: changes\nVERDICT: approve", ""),  # two verdicts: none
+    ("a\nb\nc\nVERDICT: approve", ""),  # too far down: likely quoted
 ])
 def test_verdict_is_the_first_line_only(text, want):
     assert stages.verdict(text) == want

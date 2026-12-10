@@ -44,10 +44,11 @@ def git(repo: Path, *args: str) -> str:
 
 
 def verdict(text: str) -> str:
-    """The first non-empty line must be exactly `VERDICT: <word>`; a quoted verdict further down doesn't count."""
-    first = next((line.strip() for line in (text or "").splitlines() if line.strip()), "")
-    m = re.fullmatch(r"VERDICT:\s*(\w+)", first, re.I)
-    return m[1].lower() if m else ""
+    """Exactly one `VERDICT: <word>` line among the first three non-empty lines. Agents sometimes open with a
+    sentence; a verdict quoted further down doesn't count, and two verdicts up top count as none."""
+    top = [line.strip() for line in (text or "").splitlines() if line.strip()][:3]
+    found = [m[1].lower() for line in top if (m := re.fullmatch(r"VERDICT:\s*(\w+)", line, re.I))]
+    return found[0] if len(found) == 1 else ""
 
 
 def field(text: str, name: str) -> str | None:
