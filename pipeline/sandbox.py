@@ -1,6 +1,8 @@
 """Runs the pipeline's own test gate in the OS sandbox: the gate runs code the agents wrote.
-Writes only in the worktree, its cache and temp; no network; no secret files; no factory env vars."""
+Writes only in the worktree, its cache and temp; no network; no secret files; no factory env vars.
+macOS uses sandbox-exec; Linux, and WSL2 on Windows, use bubblewrap."""
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,23 +36,52 @@ def _profile(writable: list[Path]) -> str:
     return "\n".join(rules)
 
 
-def _sandboxed(cmd: list[str], cwd: Path, cache: Path) -> tuple[list[str], dict]:
-    if sys.platform != "darwin":
-        # ponytail: macOS only; Linux needs bubblewrap here (Claude Code's sandbox uses it there)
-        raise RuntimeError("the test gate sandbox supports macOS only for now")
+def _bwrap(cmd: list[str], writable: list[Path], network: bool) -> list[str]:
+    """Linux: bubblewrap. The whole system read-only, the given folders writable, home secrets hidden.
+    Without network the command gets its own loopback only, so tests can still run local servers."""
+    args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent", "--new-session"]
+    for p in writable:
+        args += ["--bind", os.path.realpath(p), os.path.realpath(p)]
+    for h in HOME_SECRETS:
+        if (Path.home() / h).exists():
+            args += ["--tmpfs", str(Path.home() / h)]
+    # ponytail: bubblewrap hides folders, not file patterns, so a secrets file inside the repo stays readable
+    # here (agents' own tools still refuse it). The macOS profile blocks the patterns too.
+    if not network:
+        args.append("--unshare-net")
+    return args + ["--", *cmd]
+
+
+def available() -> str | None:
+    """The sandbox this machine uses, or None when there is none (native Windows, or Linux without bwrap)."""
+    if sys.platform == "darwin":
+        return "sandbox-exec" if shutil.which("sandbox-exec") else None
+    if sys.platform.startswith("linux"):  # WSL2 is Linux here
+        return "bwrap" if shutil.which("bwrap") else None
+    return None
+
+
+def _sandboxed(cmd: list[str], cwd: Path, cache: Path, network: bool) -> tuple[list[str], dict]:
+    kind = available()
+    if not kind:
+        raise RuntimeError("no OS sandbox: install bubblewrap on Linux; on Windows run the factory in WSL2")
     cache.mkdir(parents=True, exist_ok=True)
     env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
     env |= {"XDG_CACHE_HOME": str(cache), "TMPDIR": tempfile.gettempdir()}
-    profile = _profile([cwd, cache, Path(tempfile.gettempdir()), Path("/private/tmp")])
-    return ["sandbox-exec", "-p", profile, *cmd], env
+    writable = [cwd, cache, Path(tempfile.gettempdir()), Path("/private/tmp" if kind == "sandbox-exec" else "/tmp")]
+    if kind == "bwrap":
+        return _bwrap(cmd, writable, network), env
+    # ponytail: on macOS, apps for QA get the gate's localhost-only network; that is enough to serve the browser.
+    return ["sandbox-exec", "-p", _profile(writable), *cmd], env
 
 
 def run(cmd: list[str], cwd: Path, cache: Path) -> subprocess.CompletedProcess:
-    full, env = _sandboxed(cmd, cwd, cache)
+    full, env = _sandboxed(cmd, cwd, cache, network=False)
     return subprocess.run(full, cwd=cwd, capture_output=True, text=True, env=env)
 
 
 def start(cmd: list[str], cwd: Path, cache: Path, log: Path) -> subprocess.Popen:
-    """Start an app for QA in the same sandbox, its output to log. The caller stops it."""
-    full, env = _sandboxed(cmd, cwd, cache)
+    """Start an app for QA in the sandbox, its output to log. The caller stops it. On Linux it shares the
+    host network, so the browser can reach it; its files are locked down as in the gate."""
+    full, env = _sandboxed(cmd, cwd, cache, network=True)
     return subprocess.Popen(full, cwd=cwd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)

@@ -84,6 +84,7 @@ class Config:
     browser_mcp: str = "@playwright/mcp@0.0.86"        # the browser tools app QA drives, an exact npm version
     knowledge_store: str = "files"                     # files, postgres or gbrain (see pipeline/knowledge.py)
     knowledge_path: Path | None = None                 # files: the folder of pages
+    status_url: str | None = None                      # team.database: one status database the team shares
 
     @property
     def knowledge_home(self) -> Path:
@@ -216,7 +217,8 @@ def load(path: str | Path) -> Config:
     return Config(project, repos, agents, models, qa_stages, max_rounds,
                   int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door,
                   skill_changes, skills_dir, domains, warnings, qa,
-                  (raw.get("qa") or {}).get("browser", "@playwright/mcp@0.0.86"), knowledge_store, knowledge_path)
+                  (raw.get("qa") or {}).get("browser", "@playwright/mcp@0.0.86"), knowledge_store, knowledge_path,
+                  (raw.get("team") or {}).get("database"))
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:

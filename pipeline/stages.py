@@ -3,6 +3,7 @@ Intake > Requirement > Plan > Build <> Review > QA (local) > merge.
 Agents only think; the pipeline owns git, the test gate, merges and the status table."""
 import asyncio
 import fcntl
+import getpass
 import hashlib
 import json
 import os
@@ -58,6 +59,7 @@ class Pipeline:
     def __init__(self, cfg: Config, run=runner.run_agent, board=None):
         self.cfg, self.run, self.board, self.issues, self.worktrees = cfg, run, board, {}, {}
         self.counters = {}  # item -> {name: last round number used in this run}
+        self.owner = owner()
 
     def _stage(self, item: str, stage: str, **fields) -> None:
         status.update_item(item, stage=stage, **fields)
@@ -86,7 +88,7 @@ class Pipeline:
         text = res.get("text") or ""
         path.write_text(text)
         verdict_, rel = verdict(text) or field(text, "TYPE"), str(path.relative_to(self.cfg.root))
-        hid = status.handoff(item, agent, to, verdict_, rel)
+        hid = status.handoff(item, agent, to, verdict_, rel, summary(text))
         if comment := self._say(item, gh_board.handoff_comment(agent, to, verdict_, rel, text)):
             status.set_comment(hid, comment)
         if res["status"] == "timeout":
@@ -128,7 +130,7 @@ class Pipeline:
         """Run a request. With a board, it gets an issue and card (or uses the issue it came from).
         None if that issue already has an item."""
         item = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}"
-        if not status.create_item(item, "new", request[:80], "Intake", issue):
+        if not status.create_item(item, "new", request[:80], "Intake", issue, self.owner, self.cfg.project):
             return None
         (self.cfg.root / "work" / item).mkdir(parents=True, exist_ok=True)
         if self.board:
@@ -201,7 +203,8 @@ class Pipeline:
         repos = "\n".join(f"- {r['name']} ({r['stack']})" for r in self.cfg.repos)
         card = await self.step(item, "intake", f"Request:\n{request}\n\nThis project's Company Knowledge: "
                                f"{self.cfg.root / 'company'}\nIts repos (the knowledge store may not know them all "
-                               f"yet):\n{repos}", "requirement-analyst")
+                               f"yet):\n{repos}\n\nWork in flight now, yours and your team's:\n"
+                               f"{status.team_text(self.cfg.project, skip=item)}", "requirement-analyst")
         kind, title = (field(card, "TYPE") or "").lower(), field(card, "TITLE") or request[:60]
         status.update_item(item, type=kind or "unknown", title=title)
         for name in ("MISSING", "DUPLICATE"):
@@ -523,3 +526,18 @@ def _ready(path: Path, base: str, branch: str) -> None:
     if now != base or git(path, "status", "--porcelain", "--untracked-files=no"):
         raise Waiting(f"Ready to merge {branch}, but {path} is on {now} or has uncommitted changes. "
                       f"Switch it to {base} with a clean tree, then answer to merge.")
+
+
+def owner() -> str:
+    """Who runs this factory: the git email, else the login name."""
+    try:
+        return subprocess.run(["git", "config", "user.email"], capture_output=True, text=True).stdout.strip() or \
+            getpass.getuser()
+    except OSError:
+        return getpass.getuser()
+
+
+def summary(text: str) -> str:
+    """The first few plain lines of an agent's output, for the team view."""
+    lines = [ln.strip(" #*-|") for ln in (text or "").splitlines() if ln.strip() and not ln.startswith("VERDICT:")]
+    return " ".join(lines)[:300]

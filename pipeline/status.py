@@ -8,6 +8,13 @@ import psycopg
 URL = os.environ.get("FACTORY_DATABASE_URL", "postgresql:///factory")
 
 
+def use(url: str | None) -> None:
+    """The status database: FACTORY_DATABASE_URL wins, then the config's team.database, then the local one."""
+    global URL
+    if url and "FACTORY_DATABASE_URL" not in os.environ:
+        URL = url
+
+
 def connect() -> psycopg.Connection:
     return psycopg.connect(URL, autocommit=True)
 
@@ -45,11 +52,13 @@ def init_knowledge(url: str, home: Path) -> str:
     return "created"
 
 
-def create_item(item_id: str, type_: str, title: str, stage: str, issue: int | None = None) -> bool:
+def create_item(item_id: str, type_: str, title: str, stage: str, issue: int | None = None,
+                owner: str | None = None, project: str | None = None) -> bool:
     """False if another item already has this issue (two syncs at once)."""
     with connect() as c:
-        return c.execute("INSERT INTO factory.items (id, type, title, stage, issue) VALUES (%s, %s, %s, %s, %s) "
-                         "ON CONFLICT DO NOTHING", (item_id, type_, title, stage, issue)).rowcount == 1
+        return c.execute("INSERT INTO factory.items (id, type, title, stage, issue, owner, project) "
+                         "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                         (item_id, type_, title, stage, issue, owner, project)).rowcount == 1
 
 
 @contextmanager
@@ -70,11 +79,12 @@ def update_item(item_id: str, **fields) -> None:
         c.execute(f"UPDATE factory.items SET {sets} WHERE id = %(id)s", fields | {"id": item_id})
 
 
-def handoff(item_id: str, from_agent: str, to_agent: str, verdict: str | None, file: str | None) -> int:
+def handoff(item_id: str, from_agent: str, to_agent: str, verdict: str | None, file: str | None,
+            summary: str | None = None) -> int:
     with connect() as c:
-        return c.execute("INSERT INTO factory.handoffs (item_id, from_agent, to_agent, verdict, file) "
-                         "VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                         (item_id, from_agent, to_agent, verdict, file)).fetchone()[0]
+        return c.execute("INSERT INTO factory.handoffs (item_id, from_agent, to_agent, verdict, file, summary) "
+                         "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                         (item_id, from_agent, to_agent, verdict, file, summary)).fetchone()[0]
 
 
 def set_comment(handoff_id: int, comment_id: int) -> None:
@@ -146,3 +156,30 @@ def mark_interrupted() -> list[str]:
 def interrupted() -> list[str]:
     with connect() as c:
         return [r[0] for r in c.execute("SELECT id FROM factory.items WHERE state = 'interrupted' ORDER BY created_at")]
+
+
+def team(project: str, open_only: bool = True) -> list[dict]:
+    """Everyone's items in this project, newest first, each with its last few handoff summaries."""
+    with connect() as c:
+        cur = c.execute(f"""SELECT id, owner, title, stage, state, question, created_at FROM factory.items
+                            WHERE project = %s {"AND state NOT IN ('done', 'failed')" if open_only else ""}
+                            ORDER BY created_at DESC LIMIT 100""", (project,))
+        rows = [dict(zip([d.name for d in cur.description], r)) for r in cur.fetchall()]
+        for r in rows:
+            r["recent"] = c.execute("""SELECT from_agent, verdict, summary, created_at FROM factory.handoffs
+                                       WHERE item_id = %s ORDER BY id DESC LIMIT 3""", (r["id"],)).fetchall()
+    return rows
+
+
+def team_text(project: str, open_only: bool = True, skip: str | None = None) -> str:
+    """The team's work as plain lines, for people and for agents."""
+    lines = []
+    for r in team(project, open_only):
+        if r["id"] == skip:
+            continue
+        lines.append(f"- {r['title']} | {r['owner'] or 'unknown'} | {r['stage']}, {r['state']} | item {r['id']}")
+        if r["question"]:
+            lines.append(f"    waiting on: {r['question'][:200]}")
+        for agent, verdict, summary, at in r["recent"]:
+            lines.append(f"    {at:%Y-%m-%d %H:%M} {agent}{f' ({verdict})' if verdict else ''}: {(summary or '')[:200]}")
+    return "\n".join(lines) or "Nothing in flight."

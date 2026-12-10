@@ -1,4 +1,4 @@
-"""The test gate's sandbox: agent-written tests can't escape it. macOS only, and not from inside another sandbox."""
+"""The test gate's sandbox: agent-written tests can't escape it. macOS and Linux; not from inside another sandbox."""
 import os
 import shutil
 import sys
@@ -8,7 +8,7 @@ import pytest
 
 from pipeline import sandbox
 
-pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="macOS sandbox")
+pytestmark = pytest.mark.skipif(sandbox.available() is None, reason="no OS sandbox on this machine")
 
 EVIL = '''
 import os, pathlib, urllib.request
@@ -56,5 +56,18 @@ def test_gate_contains_agent_code(tmp_path, monkeypatch):
         got = dict(line.split("=") for line in (proj / "results.txt").read_text().split())
     finally:
         shutil.rmtree(outside)
-    assert got == {"write_outside": "BLOCKED", "read_secret": "BLOCKED", "network": "BLOCKED",
+    # bubblewrap hides folders, not file-name patterns: on Linux a credentials file elsewhere stays readable.
+    secret = "BLOCKED" if sys.platform == "darwin" else "ALLOWED"
+    assert got == {"write_outside": "BLOCKED", "read_secret": secret, "network": "BLOCKED",
                    "write_inside": "ALLOWED", "factory_env": "BLOCKED", "local_server": "ALLOWED"}
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux hides home secret folders with tmpfs")
+def test_home_secret_folders_are_hidden_on_linux(tmp_path):
+    folder = Path.home() / ".ssh"
+    folder.mkdir(exist_ok=True)
+    (folder / "probe_key").write_text("hidden")
+    gate = sandbox.run([sys.executable, "-c",
+                        "import pathlib; print(pathlib.Path.home().joinpath('.ssh', 'probe_key').exists())"],
+                       cwd=tmp_path, cache=tmp_path / "cache")
+    assert gate.stdout.strip() == "False", gate.stdout + gate.stderr

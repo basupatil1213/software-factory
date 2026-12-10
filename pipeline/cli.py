@@ -103,10 +103,12 @@ def init(cfg) -> int:
     return 0
 
 
-def knowledge(cfg, job: str, text: str = "") -> int:
+def knowledge(cfg, job: str, text: str = "", team: bool = False) -> int:
     item = f"knowledge-{datetime.now():%Y%m%d-%H%M%S}"
     repos = "\n".join(f"- {r['name']} ({r['stack']}) at {cfg.root / r['path']}" for r in cfg.repos)
     prompt = f"Job: {job}\nRepos:\n{repos}\n" + (f"\nQuestion: {text}" if text else "")
+    if team:  # what everyone's factory is doing now, from the shared status database
+        prompt += f"\n\nThe team's work in flight (owner, stage, latest steps):\n{status.team_text(cfg.project)}"
     res = asyncio.run(runner.run_agent(cfg, item, "app-knowledge", prompt, worktree=cfg.root))
     print(res["text"])
     print(f"\n[{res['status']}, {res['turns']} turns, ${res['cost_usd'] or 0:.4f}]")
@@ -136,6 +138,13 @@ def main() -> None:
         s = sub.add_parser(name, help=help_)
         s.add_argument("config")
         s.add_argument("text")
+        if name == "ask":
+            s.add_argument("--team", action="store_true", help="also answer from what the team is working on")
+    s = sub.add_parser("team", help="what everyone on the team is working on")
+    s.add_argument("config")
+    s.add_argument("--all", action="store_true", help="include finished and failed items")
+    s = sub.add_parser("doctor", help="check this machine and a project config, and say how to fix each gap")
+    s.add_argument("config", nargs="?")
     s = sub.add_parser("resume", help="carry on an interrupted item (the laptop slept or the process ended)")
     s.add_argument("config")
     s.add_argument("item")
@@ -144,15 +153,23 @@ def main() -> None:
     s.add_argument("item")
     s.add_argument("text")
     a = p.parse_args()
+    if a.cmd == "doctor":
+        from pipeline import doctor
+        sys.exit(doctor.doctor(a.config))
     if a.cmd == "check":
         sys.exit(check(a.config))
     cfg = config.load(a.config)
+    status.use(cfg.status_url)
+    if a.cmd == "team":
+        status.mark_interrupted()
+        print(status.team_text(cfg.project, open_only=not a.all))
+        sys.exit(0)
     if a.cmd == "init":
         sys.exit(init(cfg))
     if a.cmd == "bootstrap":
         sys.exit(knowledge(cfg, "Bootstrap"))
     if a.cmd == "ask":
-        sys.exit(knowledge(cfg, "Answer", a.text))
+        sys.exit(knowledge(cfg, "Answer", a.text, team=a.team))
     if a.cmd == "status":
         sys.exit(show(cfg))
     if a.cmd == "skills":

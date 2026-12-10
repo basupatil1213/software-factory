@@ -4,6 +4,8 @@ A team of AI agents that takes a product from idea to measured releases, for any
 
 Agents talk to each other inside a stage. Plain code moves work between stages, and that code is the only part that merges or asks you anything.
 
+**Start here:** [docs/setup.md](docs/setup.md) takes you from a fresh machine (macOS, Linux, or Windows with WSL2) to your first item. `factory doctor factory.yaml` checks your setup and says how to fix each gap.
+
 ## How work flows
 
 ```
@@ -94,4 +96,4 @@ The design is in [docs/design](docs/design). Start with [00-overview.md](docs/de
 
 ## Status
 
-The design is approved. The factory is not built yet.
+Built and tested through Plan, Build, QA (tests and the running app), Review and Merge. Release and After release are designed, not built.
