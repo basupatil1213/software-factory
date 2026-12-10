@@ -62,3 +62,15 @@ def test_init_sets_up_status_and_knowledge(tmp_path, capsys):
     (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\n")
     assert cli.init(config.load(tmp_path / "factory.yaml")) == 0
     assert "App Knowledge (files)" in capsys.readouterr().out
+
+
+def test_doctor_finds_test_scripts_in_the_repo(tmp_path, capsys):
+    import subprocess
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n  - {name: api, path: ./api, stack: python, test: scripts/test.sh, run: scripts/gone.sh}\n")
+    (tmp_path / "api" / "scripts").mkdir(parents=True)
+    (tmp_path / "api" / "scripts" / "test.sh").write_text("true\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path / "api")], check=True)
+    doctor.doctor(str(tmp_path / "factory.yaml"))
+    out = capsys.readouterr().out
+    assert "scripts/test.sh not found" not in out and "scripts/gone.sh not found in the repo" in out

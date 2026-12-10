@@ -93,7 +93,10 @@ def project(r: Report, path: str) -> None:
             if not (remote and remote.returncode == 0):
                 r.err(f"repo {repo['name']}: no remote {cfg.finish['remote']!r} to push to", "set finish.remote")
         for tool in STACK_TOOLS.get(repo["stack"], []) + [shlex.split(repo[k])[0] for k in ("test", "run") if repo.get(k)]:
-            if not tool.startswith(".") and not shutil.which(tool):
+            if "/" in tool:  # a script in the repo, such as scripts/test.sh
+                if not (p / tool).exists():
+                    r.err(f"repo {repo['name']}: {tool} not found in the repo")
+            elif not shutil.which(tool):
                 r.err(f"repo {repo['name']}: {tool} not found (the {repo['stack']} stack or its commands need it)")
 
     if cfg.finish["mode"] == "pr":

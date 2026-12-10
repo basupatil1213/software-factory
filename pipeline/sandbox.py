@@ -9,7 +9,8 @@ import tempfile
 from pathlib import Path
 
 # Kept from the factory's environment; everything else (tokens, database URLs) is dropped.
-ENV_KEEP = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SHELL")
+ENV_KEEP = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SHELL",
+            "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "DEVELOPER_DIR")  # where toolchains live, no secrets
 
 # Secret files, as sandbox regexes; the same files guard.SECRET_GLOBS keeps from agents.
 # Secret-named data files only (no extension, or a data one), as in guard: code such as langsmith/secret.py stays
