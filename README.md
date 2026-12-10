@@ -129,7 +129,7 @@ Or comment `/answer ...` on its issue; the next `factory sync` picks it up.
 
 Agents write and run code, so the factory treats that code as untrusted.
 
-- **OS sandbox.** Tests and apps the agents wrote run in sandbox-exec (macOS) or bubblewrap (Linux). They write only to the worktree, its cache and temp. The test gate has no network. Secret folders such as `~/.ssh` and `~/.aws` are hidden, and so are the factory's environment variables. On Linux, secret-named files inside a repo stay readable to those commands; agents' own tools still refuse them.
+- **OS sandbox.** Tests and apps the agents wrote run in sandbox-exec (macOS) or bubblewrap (Linux). They write only to the worktree, its cache and temp. The test gate has no network. Secret folders such as `~/.ssh` and `~/.aws` are hidden, and so are the factory's environment variables. Agents' own commands get every variable that looks secret (tokens, keys, passwords, database URLs) set empty. On Linux, secret-named files inside a repo stay readable to those commands; agents' own tools still refuse them.
 - **Guards on every tool call.** No `rm -rf`, no force push, no dropping tables, no reading files that look like secrets, no shell tricks that hide a command.
 - **Agents never commit, push or merge.** The pipeline commits in the worktree. By default it merges only into a clean checkout on its base branch and never pushes; with `finish: branch` or `pr` it pushes the item's own branch and opens a draft pull request. A security fix is never pushed.
 - **No Docker unless you say so.** The test gate can't reach the Docker daemon unless `sandbox.docker` is on, because Docker can reach the whole machine.

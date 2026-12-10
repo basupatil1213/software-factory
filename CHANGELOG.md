@@ -6,6 +6,9 @@
 - **`warm`:** before any agent runs, the pipeline fills the item's package cache with your own unchanged code and network allowed. Default for java, kotlin and android, whose tools ignore the agents' proxy.
 - **`sandbox.docker`:** the test gate, apps for QA and agents' commands may use Docker, for Testcontainers and compose. Off by default.
 - **Fixed:** "or stop" in a question did nothing; an answer of "stop" was read as guidance and ran more rounds. Answering `stop`, or `factory stop <config> <item>`, now ends a waiting or interrupted item with nothing merged or pushed.
+- **Fixed:** agents' commands inherited the factory's whole environment, so a token or database URL in your shell was visible to them. Every variable that looks secret is now set empty for agents; the Claude CLI keeps what it needs to sign in.
+- With `finish: branch` or `pr`, each item fetches the latest base from the remote and starts from it.
+- `front_door.account`: the gh login for board calls, when you have more than one. `finish.account` defaults to it.
 - **Fixed:** a round committed everything in the worktree, so build output from running the tests (`target/`, reports, caches) landed in the change when the repo had no `.gitignore` for it. A round now commits changes to tracked files and only the new files agents wrote themselves.
 - **Fixed:** the test gate could connect to the Docker socket, and through it reach the whole machine. It is now blocked unless `sandbox.docker` is on.
 - **`finish`:** an item can end at a pushed branch or a draft pull request instead of a local merge. `finish.account` picks the gh login. A security fix is never pushed.

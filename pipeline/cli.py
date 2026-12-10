@@ -9,7 +9,7 @@ from pipeline import config, knowledge, runner, stages, status
 
 def make_board(cfg):
     fd = cfg.front_door
-    return gh_board.GitHubBoard(fd["repo"], fd["project"]) if fd.get("board") == "github" else None
+    return gh_board.GitHubBoard(fd["repo"], fd["project"], fd.get("account")) if fd.get("board") == "github" else None
 
 
 def sync(cfg) -> int:

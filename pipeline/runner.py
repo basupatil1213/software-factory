@@ -2,6 +2,8 @@
 import asyncio
 import hashlib
 import json
+import os
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +35,18 @@ WEB_TOOLS = ["WebFetch", "WebSearch"]
 # No claude.ai connectors, other MCP servers or auto memory: an agent sees only its own tools.
 # This also cuts each turn from about 60k tokens of context to about 2k.
 ISOLATION_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|KEY|CREDENTIAL|AUTH|DATABASE_URL|_DSN|COOKIE|SESSION|^GH_|^GITHUB_|^AWS_|"
+                         r"^AZURE_|^GOOGLE_|^PG", re.I)
+
+
+def hidden_env(env: dict | None = None) -> dict:
+    """Agents' commands inherit the factory's environment (the SDK passes it on), so every variable that looks
+    secret is set empty for them. Kept: what the Claude CLI itself needs to sign in, including the cloud
+    credentials when it runs on Bedrock or Vertex."""
+    env = os.environ if env is None else env
+    keep = re.compile(r"^(ANTHROPIC_|CLAUDE_)" + (r"|^AWS_" if env.get("CLAUDE_CODE_USE_BEDROCK") else "") +
+                      (r"|^GOOGLE_|^CLOUD_ML_|^GCLOUD" if env.get("CLAUDE_CODE_USE_VERTEX") else ""))
+    return {k: "" for k in env if SECRET_NAME.search(k) and not keep.search(k)}
 
 
 def load_agent(name: str, agents_dir: Path = AGENTS_DIR, stack: str | None = None,
@@ -150,7 +164,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
                                              "allow": [f"Edit(/{cache}/**)"]}}),  # sandbox write access
         max_turns=spec.get("max_turns", 30), max_budget_usd=cfg.budget_for(agent),
         setting_sources=[], strict_mcp_config=True,
-        env=ISOLATION_ENV | sandbox.cache_env(cache) | {"GBRAIN_HOME": str(cfg.knowledge_home)} |
+        env=hidden_env() | ISOLATION_ENV | sandbox.cache_env(cache) | {"GBRAIN_HOME": str(cfg.knowledge_home)} |
             ({"DOCKER_HOST": f"unix://{s}"} if cfg.docker and (s := sandbox.docker_socket()) else {}),
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]},
     )

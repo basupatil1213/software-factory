@@ -50,6 +50,7 @@ def remote_project(tmp_path, mode, monkeypatch, gate="true"):
     bare = tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
     subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(bare)], check=True)
+    subprocess.run(["git", "-C", str(repo), "push", "-q", "origin", "main"], check=True)
     cfg.finish = {"mode": mode, "remote": "origin", "account": None}
     bin_ = tmp_path / "bin"
     bin_.mkdir()
@@ -85,10 +86,10 @@ def test_finish_pr_opens_a_draft_against_the_base(tmp_path, monkeypatch):
 
 def test_a_failed_push_waits_and_the_answer_tries_again(tmp_path, monkeypatch):
     cfg, repo, bare = remote_project(tmp_path, "branch", monkeypatch)
-    cfg.finish["remote"] = "nowhere"
+    subprocess.run(["git", "-C", str(repo), "remote", "set-url", "--push", "origin", str(tmp_path / "nowhere")], check=True)
     item = asyncio.run(stages.Pipeline(cfg, scripted()).submit("x"))
     assert status.item(item)["state"] == "waiting" and "Pushing" in status.item(item)["question"]
-    cfg.finish["remote"] = "origin"
+    subprocess.run(["git", "-C", str(repo), "remote", "set-url", "--push", "origin", str(bare)], check=True)
     asyncio.run(stages.Pipeline(cfg, scripted()).resume(item, "fixed"))
     assert status.item(item)["state"] == "done" and f"factory/{item}" in branches(bare)
 
@@ -96,7 +97,7 @@ def test_a_failed_push_waits_and_the_answer_tries_again(tmp_path, monkeypatch):
 def test_a_security_fix_is_never_pushed(tmp_path, monkeypatch):
     cfg, repo, bare = remote_project(tmp_path, "pr", monkeypatch, gate="bug")
     item = asyncio.run(stages.Pipeline(cfg, sec_run()).submit("x"))
-    assert status.item(item)["state"] == "done" and not branches(bare).strip()
+    assert status.item(item)["state"] == "done" and "factory/" not in branches(bare)
     assert f"factory/{item}" in subprocess.run(["git", "-C", str(repo), "branch"], capture_output=True, text=True).stdout
 
 
@@ -130,3 +131,25 @@ def test_warm_command_defaults():
     assert warm_command({"stack": "java", "test": "mvn test", "warm": ""}) is None
     assert warm_command({"stack": "python", "test": "pytest"}) is None
     assert warm_command({"stack": "go", "test": "go test", "warm": "go mod download"}) == "go mod download"
+
+
+def test_agents_do_not_see_secret_looking_variables():
+    env = {"GH_TOKEN": "t", "FACTORY_DATABASE_URL": "pg://x", "AWS_SECRET_ACCESS_KEY": "a", "PGPASSWORD": "p",
+           "STRIPE_KEY": "s", "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_OAUTH_TOKEN": "o", "PATH": "/bin", "LANG": "C"}
+    assert runner.hidden_env(env) == {"GH_TOKEN": "", "FACTORY_DATABASE_URL": "", "AWS_SECRET_ACCESS_KEY": "",
+                                      "PGPASSWORD": "", "STRIPE_KEY": ""}
+    bedrock = env | {"CLAUDE_CODE_USE_BEDROCK": "1"}
+    assert "AWS_SECRET_ACCESS_KEY" not in runner.hidden_env(bedrock)
+
+
+def test_a_pr_item_starts_from_the_remotes_latest_base(tmp_path, monkeypatch):
+    cfg, repo, bare = remote_project(tmp_path, "branch", monkeypatch)
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", str(bare), str(other)], check=True)
+    (other / "teammate.py").write_text("t = 1\n")
+    for args in (["add", "-A"], ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "teammate"], ["push", "-q"]):
+        subprocess.run(["git", "-C", str(other), *args], check=True)
+    item = asyncio.run(stages.Pipeline(cfg, scripted()).submit("x"))
+    files = subprocess.run(["git", "-C", str(bare), "ls-tree", "-r", "--name-only", f"factory/{item}"],
+                           capture_output=True, text=True).stdout.split()
+    assert "teammate.py" in files and not (repo / "teammate.py").exists()  # your clone is untouched

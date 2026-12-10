@@ -163,6 +163,7 @@ front_door:
   board: github
   repo: my-org/my-app     # the repo that holds the issues
   project: 5              # the GitHub project number
+  account: my-gh-login    # optional: the gh login for board calls, if you have more than one
 ```
 
 `factory sync` runs issues labelled `factory`, reads `/answer` comments, and moves each card through the Stage field. Its options are Intake, Diagnose, Requirement, Solution, Trust, Plan, Build, QA, Waiting on you, Done and Failed; on a board made before an option existed, add it in GitHub (the sync prints which). Needs the GitHub CLI signed in (`gh auth login`). Only GitHub is supported.
@@ -211,7 +212,9 @@ How a finished item ends:
 | `branch` | Pushes the item's branch, `factory/<item>`, to `remote`. Your checkout is not touched |
 | `pr` | Pushes the branch and opens a draft pull request against the branch your checkout was on. Several repos get one each, and each names the others |
 
-`account` is optional: the gh login to open pull requests as, for when you have more than one. A failed push or pull request waits for you; answer after fixing access and it tries again.
+With `branch` or `pr`, each item fetches the latest base from `remote` and starts from it, so pull requests are built on today's code, not on a stale local branch. Your clone itself is not changed.
+
+`account` is optional: the gh login to open pull requests as, for when you have more than one. It defaults to `front_door.account`. A failed push or pull request waits for you; answer after fixing access and it tries again.
 
 A security item is never pushed, whatever the mode: pushing would show anyone who can read the repo where the hole is. It ends with the fix on a local branch for you to release the way your security process says.
 

@@ -230,7 +230,8 @@ def load(path: str | Path) -> Config:
                             f"Add {stacks_dir.name}/{s}/builder.md to teach it your stack." +
                             ("" if s in STACK_DOMAINS else " Package hosts it needs go under sandbox.allowed_domains."))
     fin = raw.get("finish") or {}
-    finish = {"mode": fin.get("mode", "merge"), "remote": fin.get("remote", "origin"), "account": fin.get("account")}
+    finish = {"mode": fin.get("mode", "merge"), "remote": fin.get("remote", "origin"),
+              "account": fin.get("account") or (raw.get("front_door") or {}).get("account")}
     if finish["mode"] not in FINISH:
         errors.append(f"finish.mode: {finish['mode']} is not one of {', '.join(FINISH)}")
 

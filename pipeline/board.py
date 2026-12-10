@@ -10,19 +10,35 @@ RATINGS = {"+1": 1, "-1": -1}
 ANSWER = "/answer"  # a comment starting with this resumes a waiting item
 
 
+ENV: dict | None = None  # front_door.account: the gh login for board calls, set by GitHubBoard
+
+
 def gh(*args: str) -> str:
-    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True, env=ENV).stdout
+
+
+def account_env(account: str | None) -> dict | None:
+    """gh calls as this login, whichever one is active; None keeps the active login."""
+    if not account:
+        return None
+    import os
+    out = subprocess.run(["gh", "auth", "token", "--user", account], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise RuntimeError(f"gh has no login for {account}: run gh auth login")
+    return os.environ | {"GH_TOKEN": out.stdout.strip()}
 
 
 class GitHubBoard:
-    def __init__(self, repo: str, project: int):
+    def __init__(self, repo: str, project: int, account: str | None = None):
+        global ENV
         self.repo, self.project, self.owner = repo, str(project), repo.split("/")[0]
+        ENV = account_env(account)
 
     def setup(self) -> None:
         """Create the label and the Stage field once. Grouping the board by Stage is a view
         setting GitHub does not expose to the API: set it once in the project's UI."""
         subprocess.run(["gh", "label", "create", LABEL, "--repo", self.repo, "--color", "5319e7",
-                        "--description", "Work for the software factory"], capture_output=True)
+                        "--description", "Work for the software factory"], capture_output=True, env=ENV)
         fields = json.loads(gh("project", "field-list", self.project, "--owner", self.owner, "--format", "json"))
         stage = next((f for f in fields["fields"] if f["name"] == STAGE_FIELD), None)
         if not stage:

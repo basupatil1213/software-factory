@@ -535,7 +535,16 @@ class Pipeline:
             for repo in repos:
                 path, wt = cfg.root / repo["path"], work / ("worktree" if one else f"worktree-{repo['name']}")
                 base, branch = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip(), f"factory/{item}"
-                git(path, "worktree", "add", "-q", "-b", branch, str(wt))
+                start = []
+                if cfg.finish["mode"] != "merge":  # it will be a pull request: start from the remote's latest base
+                    remote = cfg.finish["remote"]
+                    try:
+                        git(path, "fetch", "-q", remote, base)
+                    except subprocess.CalledProcessError as e:
+                        raise Waiting(f"Fetching {base} from {remote} for {repo['name']} failed: "
+                                      f"{e.stderr.strip()[:300]} Fix access, then answer to try again.")
+                    start = [f"{remote}/{base}"]
+                git(path, "worktree", "add", "-q", "-b", branch, str(wt), *start)
                 # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
                 built[repo["name"]] = {"base": base, "branch": branch, "worktree": str(wt),
                                        "gitdir": (wt / ".git").read_text().split("gitdir:", 1)[1].strip()}
