@@ -110,13 +110,17 @@ a{color:var(--ink)}
 .core p{color:var(--ink-64);font-size:14px;max-width:18ch;margin:6px auto 0}
 .core .busy{display:flex;justify-content:center;margin-top:12px}.core .busy .tile{margin-left:-8px;box-shadow:0 0 0 2px var(--ground)}
 .mate{position:absolute;display:grid;justify-items:center;gap:5px;width:100px;transform:translate(-50%,-31px);background:none;border:0;padding:0}
-.mate .nm{font-weight:800;font-size:13.5px;line-height:1;margin-top:4px}
+.mate .nm{font-weight:800;font-size:13.5px;line-height:1;margin-top:9px}
 .mate .rl{font-size:11.5px;color:var(--ink-64);line-height:1.2}
+.mate .face{position:relative;display:grid;justify-items:center}
+.mate .mdl{position:absolute;bottom:-8px;z-index:1;font-size:10px;font-weight:800;line-height:1;background:#fff;color:var(--ink);border-radius:999px;padding:3px 7px;box-shadow:0 1px 0 rgba(22,24,15,.08),0 2px 6px rgba(22,24,15,.12);white-space:nowrap}
+.model{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;background:var(--quiet);color:var(--ink-64);font-weight:700;font-size:11.5px;white-space:nowrap;flex:none}
+.model svg{width:11px;height:11px}
 .mate .now{font-size:11.5px;font-weight:700;background:#F1FBD3;color:#3E5A06;border-radius:999px;padding:2px 8px;white-space:nowrap}
 .mate.idle .tile{filter:saturate(.5);opacity:.6;box-shadow:0 1px 0 rgba(22,24,15,.05),0 4px 10px rgba(22,24,15,.06)}
-.mate.busy{z-index:2}.mate.busy .tile{animation:float 2.6s ease-in-out infinite}
+.mate.busy{z-index:2}.mate.busy .face{animation:float 2.6s ease-in-out infinite}
 .mate[aria-pressed=true] .tile{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--ink),var(--shadow-tile)}
-.ring.small .mate>.tile{width:46px;height:46px;border-radius:15px}.ring.small .mate{transform:translate(-50%,-23px)}.ring.small .mate .rl{display:none}
+.ring.small .mate .face>.tile{width:46px;height:46px;border-radius:15px}.ring.small .mate{transform:translate(-50%,-23px)}.ring.small .mate .rl{display:none}
 .legend{display:flex;gap:18px;justify-content:center;color:var(--ink-64);font-size:13px;margin-top:6px;flex-wrap:wrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:4px;margin-right:6px;vertical-align:-1px}
 
@@ -275,7 +279,7 @@ const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eig
 
 let items = [], agentData = null, now = new Date(), filter = "all", sel = null, md = null, q = "";
 let tab = "overview", docOpen = null, readOpen = null, lastSig = null;
-let feed = {item: null, lines: [], next: 0, agent: null, q: ""};
+let feed = {item: null, lines: [], next: 0, agent: null, q: ""}, itemModels = {};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const links = s => esc(s).replace(/https:\/\/[^\s,)]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
@@ -367,6 +371,14 @@ function lineWords(l) {
   return l.kind === "think" ? `<i>Thinking:</i> ${t}` : `<i>Says:</i> ${t}`;
 }
 
+/* models: "claude-sonnet-5-5" reads as "Sonnet 5.5"; the full id stays in the tooltip */
+function modelName(m) {
+  const x = /^claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(m || "");
+  return x ? x[1][0].toUpperCase() + x[1].slice(1) + " " + x[2] + (x[3] ? "." + x[3] : "") : (m || "");
+}
+const modelOf = a => itemModels[a] || (agentData && agentData.models || {})[a];
+const modelTag = m => m ? `<span class="model" title="Model: ${esc(m)}"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="2" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M4.5 0v2M7.5 0v2M4.5 10v2M7.5 10v2M0 4.5h2M0 7.5h2M10 4.5h2M10 7.5h2" stroke="currentColor" stroke-width="1.2"/></svg>${esc(modelName(m))}</span>` : "";
+
 function segs(i) {
   const at = stageOf(i);
   return `<div class="segs" aria-hidden="true">${STAGES.map((_, k) => `<span class="${i.state === "done" ? "" : k < at ? "past" : k === at ? "now" : ""}"></span>`).join("")}</div>`;
@@ -379,7 +391,7 @@ const chips = i => { const [kind, tint] = KIND[i.type] || [i.type, "--soft"];
 function row(i) {
   const a = agentOf(i), last = [...(i.steps || [])].reverse().find(s => s.agent !== "pipeline");
   const doing = i.state === "waiting" ? `<p class="q">${esc(i.question || "Waiting for an answer.")}</p>`
-    : a ? `<div class="doing">${face(a, "xs")}<span><b>${esc(who(a).name)}</b> ${esc(who(a).doing)}</span></div>`
+    : a ? `<div class="doing">${face(a, "xs")}<span><b>${esc(who(a).name)}</b> ${esc(who(a).doing)}</span>${modelTag(i.step_model)}</div>`
     : i.state === "running" ? `<div class="doing"><span><b>Running the tests</b> in a sandbox</span></div>`
     : i.state === "done" ? `<div class="doing"><span><b>Finished.</b> ${/https:\/\//.test(i.finished || "") ? "The pull request is ready." : esc(String(i.finished || "").slice(0, 80))}</span></div>`
     : last ? `<div class="doing">${face(last.agent, "xs", sentBack(last.verdict) ? "back" : "ok")}<span><b>${esc(who(last.agent).name)}</b> ${esc(lower(said(last.verdict)))}</span></div>` : "";
@@ -428,8 +440,9 @@ function home() {
       ${n ? `<div class="busy">${Object.keys(busy).map(a => face(a, "xs")).join("")}</div>` : ""}</div></div>` +
     Object.keys(TEAM).map(a => { const p = who(a), b = busy[a];
       return `<button class="mate ${b ? "busy" : today.has(a) ? "" : "idle"}" data-q="${esc(p.name)}" aria-pressed="${q === p.name}"
-        title="${esc(p.name + ", " + p.role + (b ? ". Now " + p.doing + ": " + b.title : ". Tap to see their work"))}">
-        ${face(a, "", b ? "on" : "")}<span class="nm">${esc(p.name)}</span><span class="rl">${esc(p.role)}</span>
+        title="${esc(p.name + ", " + p.role + (modelOf(a) ? ", on " + modelOf(a) : "") + (b ? ". Now " + p.doing + ": " + b.title : ". Tap to see their work"))}">
+        <span class="face">${face(a, "", b ? "on" : "")}${modelOf(a) ? `<span class="mdl">${esc(modelName(modelOf(a)))}</span>` : ""}</span>
+        <span class="nm">${esc(p.name)}</span><span class="rl">${esc(p.role)}</span>
         ${b ? `<span class="now">${esc(p.doing.replace(/^is /, ""))}</span>` : ""}</button>`; }).join("");
   place();
 }
@@ -459,7 +472,7 @@ function crew(i) {
   if (cur && !seen.has(cur)) seen.set(cur, null);
   return [...seen].map(([a, v]) => { const p = who(a), on = a === cur;
     return `<button class="who ${on ? "on" : ""}" data-agent-doc="${esc(a)}" title="Read what ${esc(p.name)} wrote">${face(a, "xs", on ? "" : sentBack(v) ? "back" : "ok")}
-      <span class="tx"><b>${esc(p.name)}</b><small>${esc(p.role)} · ${esc(on ? "working now" : lower(said(v)))}</small></span></button>`; }).join("");
+      <span class="tx"><b>${esc(p.name)}</b><small>${esc(p.role)}${modelOf(a) ? " · " + esc(modelName(modelOf(a))) : ""} · ${esc(on ? "working now" : lower(said(v)))}</small></span></button>`; }).join("");
 }
 function nowBox(i) {
   if (i.state === "interrupted") return `<div class="now"><p><b>Paused.</b> It stopped when the factory did, and carries on when you resume it.</p></div>`;
@@ -468,7 +481,7 @@ function nowBox(i) {
   if (!a) return `<div class="now"><p><b>Running the tests</b> on the change, in a sandbox with no network.</p></div>`;
   const p = who(a);
   return `<div class="now">${face(a, "sm", "on")}<p><b>${esc(p.name)}</b>, the ${esc(p.role.toLowerCase())}, ${esc(p.doing)}.
-    <small>Working for ${ago(i.step_since)} · round ${i.rounds}</small>${i.latest ? `<span class="latest">${lineWords(i.latest)}</span>` : ""}</p></div>`;
+    <small>Working for ${ago(i.step_since)} · round ${i.rounds}${i.step_model ? " · on " + esc(modelName(i.step_model)) : ""}</small>${i.latest ? `<span class="latest">${lineWords(i.latest)}</span>` : ""}</p></div>`;
 }
 
 async function detail() {
@@ -495,10 +508,13 @@ async function detail() {
   if (sig === lastSig) return;  // nothing new: keep what is open and where you scrolled
   lastSig = sig;
   const steps = t.steps.filter(s => s.agent !== "pipeline");
+  itemModels = Object.fromEntries(t.runs.filter(r => r.model).map(r => [r.agent, r.model]));
+  if (i.step && i.step_model) itemModels[agentOf(i)] ||= i.step_model;
   $("d-tabs").innerHTML = [["overview", "Overview"], ["live", i.step ? "Working live" : "How they worked"], ["docs", "Documents", t.docs.length], ["cost", "Time and cost"]]
     .map(([k, label, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${label}${n ? `<b>${n}</b>` : ""}</button>`).join("");
   const per = {};
-  for (const r of t.runs) { const x = per[r.agent] ||= {cost: 0, seconds: 0, runs: 0}; x.cost += r.cost || 0; x.seconds += r.seconds; x.runs++; }
+  for (const r of t.runs) { const x = per[r.agent] ||= {cost: 0, seconds: 0, runs: 0, models: new Set()}; x.cost += r.cost || 0; x.seconds += r.seconds; x.runs++;
+    if (r.model) x.models.add(r.model); }
   $("d-panel").innerHTML = {
     overview: `${i.finished ? `<div class="fin">${links(i.finished)}</div>` : ""}
       ${i.request ? `<section><h3>What was asked</h3><p class="full">${esc(i.request)}</p></section>` : ""}
@@ -514,7 +530,7 @@ async function detail() {
       : `<p class="full">The live work stays on ${esc(personName(i))}'s machine. Each agent's note is under Overview.</p>`,
     docs: `<section><div class="docs">${t.docs.map(d => `<button data-doc="${esc(d)}" class="${d === docOpen ? "on" : ""}">${esc(d.replace(/\.(md|log|txt|json)$/, "").replace(/-r(\d+)$/, ", round $1").replace(/-/g, " "))}</button>`).join("") || `<span class="hint">None yet.</span>`}</div><div id="doc"></div></section>`,
     cost: `<section><div class="costs">${Object.entries(per).map(([a, x]) =>
-      `<div><span>${face(a, "xs")}<b>${esc(who(a).name)}</b><span>· ${esc(who(a).role)}</span></span><span>${x.runs} ${x.runs === 1 ? "run" : "runs"} · ${Math.max(1, Math.round(x.seconds / 60))} min · <b>${money(x.cost)}</b></span></div>`).join("") || `<p class="hint">No runs yet.</p>`}</div></section>`,
+      `<div><span>${face(a, "xs")}<b>${esc(who(a).name)}</b><span>· ${esc(who(a).role)}</span>${[...x.models].map(modelTag).join("")}</span><span>${x.runs} ${x.runs === 1 ? "run" : "runs"} · ${Math.max(1, Math.round(x.seconds / 60))} min · <b>${money(x.cost)}</b></span></div>`).join("") || `<p class="hint">No runs yet.</p>`}</div></section>`,
   }[tab];
   if (tab === "docs" && docOpen) showDoc(docOpen, false);
   if (tab === "overview" && readOpen) read(readOpen, false, true);
@@ -570,7 +586,7 @@ function drawFeed(tools = false) {
   const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   let prev = null;
   el.innerHTML = shown.slice(-400).map(l => {
-    const head = l.agent !== prev ? `<div class="fh">${face(l.agent, "xs")}<b>${esc(who(l.agent).name)}</b><small>${esc(who(l.agent).role)} · ${time(l.at)}</small></div>` : "";
+    const head = l.agent !== prev ? `<div class="fh">${face(l.agent, "xs")}<b>${esc(who(l.agent).name)}</b><small>${esc(who(l.agent).role)} · ${time(l.at)}</small>${modelTag(modelOf(l.agent))}</div>` : "";
     prev = l.agent;
     const long = l.kind !== "tool" && l.text.length > 360;
     return head + (l.kind === "tool" ? `<div class="fl tool">${toolWords(l.tool, l.text)}</div>`
@@ -584,7 +600,7 @@ function drawFeed(tools = false) {
 function pick(id) {
   if (id === sel) return;
   sel = id; tab = "overview"; docOpen = null; readOpen = null; lastSig = null;
-  feed = {item: id, lines: [], next: 0, agent: null, q: ""};
+  feed = {item: id, lines: [], next: 0, agent: null, q: ""}; itemModels = {};
   history.replaceState(null, "", id ? "#" + encodeURIComponent(id) : location.pathname);
   document.body.classList.toggle("picked", !!id);
   $("stage").innerHTML = ""; $("stage").scrollTop = 0;

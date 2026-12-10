@@ -17,7 +17,9 @@ from pipeline import dashboard, notify, runner, stages, status
 
 @pytest.fixture
 def site(tmp_path, monkeypatch):
-    cfg = SimpleNamespace(project="demo", root=tmp_path)
+    models = {"default": "claude-default-x", "agents": {"builder": "claude-sonnet-x"}}
+    cfg = SimpleNamespace(project="demo", root=tmp_path, models=models,
+                          model_for=lambda a, stack=None: models["agents"].get(a, models["default"]))
     (tmp_path / "work" / "i1").mkdir(parents=True)
     (tmp_path / "work" / "i1" / "builder-r1.md").write_text("VERDICT: done")
     (tmp_path / "secret.txt").write_text("not for the page")
@@ -68,6 +70,13 @@ def test_an_answer_needs_the_pages_token_and_carries_the_item_on(site):
     assert post(base, token="tok", item="i1", text="CSV") == 202
     assert started[0][-3:] == ["/x/factory.yaml", "i1", "CSV"] and status.item("i1")["state"] == "running"
     assert post(base, token="tok", item="i1", text="again") == 409  # no longer waiting
+
+
+def test_each_agent_shows_its_model(site):
+    base, _ = site
+    got = json.loads(get(base + "/api/agents")[1])["models"]
+    assert got["builder"] == "claude-sonnet-x" and got["qa"] == "claude-default-x"
+    assert json.loads(get(base + "/api/items")[1])["items"][0]["step_model"] == "claude-sonnet-x"
 
 
 def test_the_live_feed_and_the_owners_name(site, tmp_path):

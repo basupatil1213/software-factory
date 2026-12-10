@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from pipeline import stages, status
+from pipeline import runner, stages, status
 
 DOCS = {".md", ".log", ".txt", ".json"}
 
@@ -37,6 +37,7 @@ def items(cfg, me: str) -> list[dict]:
         state = cfg.root / "work" / r["id"] / "state.json"
         saved = json.loads(state.read_text()) if r["mine"] and state.exists() else {}
         r["finished"], r["request"] = saved.get("finished"), (saved.get("request") or "")[:600] or None
+        r["step_model"] = cfg.model_for(r["step"].rsplit("-r", 1)[0]) if r["step"] else None
         r["latest"] = last_line(cfg.root / "work" / r["id"] / "live.jsonl") if r["mine"] and r["step"] else None
     with status.connect() as c:  # who worked on each item, in order, for the cards
         steps = c.execute("""SELECT item_id, from_agent, to_agent, verdict, summary, created_at FROM factory.handoffs
@@ -84,20 +85,26 @@ def agents(cfg) -> dict:
             FROM factory.runs r JOIN factory.items i ON i.id = r.item_id
             WHERE i.project = %s AND r.ended_at > now() - interval '24 hours'
             GROUP BY r.agent ORDER BY 3 DESC""", (cfg.project,)).fetchall()
+        used = c.execute("""SELECT DISTINCT ON (r.agent) r.agent, r.model FROM factory.runs r
+                            JOIN factory.items i ON i.id = r.item_id
+                            WHERE i.project = %s AND r.model IS NOT NULL ORDER BY r.agent, r.started_at DESC""",
+                         (cfg.project,)).fetchall()
+    # each agent's model: the one it last ran on here, else the one the config gives it
+    models = {p.stem: cfg.model_for(p.stem) for p in runner.AGENTS_DIR.glob("*.md")} | dict(used)
     return {"agents": [dict(agent=a, runs=n, cost=c, seconds=t) for a, n, c, t in rows],
-            "spend": sum(r[2] for r in rows)}
+            "spend": sum(r[2] for r in rows), "models": models}
 
 
 def timeline(cfg, item: str) -> dict:
     with status.connect() as c:
         steps = c.execute("""SELECT from_agent, to_agent, verdict, file, summary, created_at FROM factory.handoffs
                              WHERE item_id = %s ORDER BY id""", (item,)).fetchall()
-        runs = c.execute("""SELECT agent, status, cost_usd::float, started_at, ended_at FROM factory.runs
+        runs = c.execute("""SELECT agent, model, status, cost_usd::float, started_at, ended_at FROM factory.runs
                             WHERE item_id = %s ORDER BY started_at""", (item,)).fetchall()
     work = cfg.root / "work" / item
     return {"steps": [dict(agent=a, to=t, verdict=v, file=Path(f).name if f else None, summary=s, at=at)
                       for a, t, v, f, s, at in steps],
-            "runs": [dict(agent=a, status=s, cost=c, seconds=(e - b).total_seconds()) for a, s, c, b, e in runs],
+            "runs": [dict(agent=a, model=m, status=s, cost=c, seconds=(e - b).total_seconds()) for a, m, s, c, b, e in runs],
             "docs": sorted(p.name for p in work.iterdir() if p.suffix in DOCS) if work.is_dir() else []}
 
 
