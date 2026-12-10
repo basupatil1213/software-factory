@@ -4,7 +4,7 @@ import json
 import subprocess
 
 STAGE_FIELD = "Stage"
-COLUMNS = ["Intake", "Requirement", "Solution", "Trust", "Plan", "Build", "QA", "Waiting on you", "Done", "Failed"]
+COLUMNS = ["Intake", "Diagnose", "Requirement", "Solution", "Trust", "Plan", "Build", "QA", "Waiting on you", "Done", "Failed"]
 LABEL = "factory"
 RATINGS = {"+1": 1, "-1": -1}
 ANSWER = "/answer"  # a comment starting with this resumes a waiting item

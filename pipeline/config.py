@@ -22,7 +22,7 @@ DEFAULT_MODELS = {
     "default": "claude-sonnet-5-5",
     "agents": {a: "claude-opus-5-5" for a in (
         "product-strategist", "requirement-analyst", "vision-reviewer", "solution-architect",
-        "architecture-reviewer", "security-reviewer", "code-reviewer", "factory-coach")}
+        "architecture-reviewer", "security-reviewer", "code-reviewer", "factory-coach", "bug-investigator")}
     | {"app-knowledge": "claude-haiku-5-5", "intake": "claude-haiku-5-5"},
 }
 # Stage -> the agent that makes it (dropping the maker drops the stage) and its checkers.

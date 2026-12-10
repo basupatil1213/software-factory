@@ -31,7 +31,8 @@ It works for any project: you describe your repos and their test commands in one
 | Resume after the laptop sleeps or the process ends | Built |
 | GitHub Projects board and `/answer` comments | Built |
 | Team view across machines | Built |
-| Bug, security fix and tech debt requests | Intake sorts them; their paths are not built yet |
+| Bug reports: root cause, a failing test proven to fail, then the fix | Built |
+| Security fix and tech debt requests | Intake sorts them; their paths are not built yet |
 | Release, release watching, Product Strategist, Factory Coach | Designed, not built |
 
 Stacks with a builder: `python`, `web`, `ios`, `android`, `infrastructure`, `ai-evals`.
@@ -90,6 +91,8 @@ flowchart TD
 ```
 
 Agents talk to each other inside a stage. Plain Python moves work between stages, and only that code merges, writes to the board or asks you anything. Each maker and reviewer pair has a round limit (3 by default). When they can't agree, the item waits on you with the last findings. The Code Reviewer sends a build back only for real defects; design gaps and polish come back as follow-ups in the merge note.
+
+**Bugs** take a shorter path. The Bug Investigator finds the root cause and writes a failing test; it never writes the fix. The pipeline runs that test on today's code in the sandbox, and it must fail there while the repo's other tests pass. Then a fix in one repo goes straight to its builder; a fix across repos goes to the Tech Lead first, and a security bug to the Security Reviewer. The failing test goes into the repo first and must not change: the builder makes it pass, and it lands with the fix as a regression test. A bug that damaged stored data, or whose cause is in the design, waits on you.
 
 **When an item waits on you**, it has one question. Answer it and the item carries on from where it stopped:
 

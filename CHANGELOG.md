@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Bug path:** Intake sends bugs to the Bug Investigator, which finds the root cause and writes a failing test. The pipeline proves the test fails on today's code, then the fix builds with the test in place and unchangeable. Security bugs get the Security Reviewer first; fixes across repos get the Tech Lead; damaged data and design flaws wait on you.
+
 ## 0.1.0 (2026-12-10)
 
 First working version: feature and change requests go from a plain request to merged, tested code.

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -20,7 +21,7 @@ from pipeline import board as gh_board
 from pipeline import runner, sandbox, status
 from pipeline.config import Config
 
-BUILDABLE = {"feature", "change"}  # other paths arrive in step 4
+BUILDABLE = {"feature", "change"}  # bugs take their own path: _bug
 
 
 class Waiting(Exception):
@@ -122,7 +123,10 @@ class Pipeline:
         if kind == "merge":
             return self._finish(item)
         if kind == "build":
-            return self._build(item, st["title"], _slice(st, self.cfg.root / "work" / item / "worktree")["repos"], st["req_docs"], guidance=note)
+            return self._build(item, st["title"], _slice(st, self.cfg.root / "work" / item / "worktree")["repos"],
+                               st["req_docs"], guidance=note, plan=st.get("plan"), seed=st.get("seed"))
+        if kind == "fix":  # the bug is diagnosed and its failing test proven
+            return self._fix(item, note)
         if kind == "solution":  # approved tracks are kept; the rest runs again with the answer
             return self._design_plan_build(item, st["title"], f"{st['docs']}\n\n{note}".strip())
         return self._feature(item, f"{st.get('request') or status.item(item)['title']}\n\n{note}".strip())
@@ -163,7 +167,7 @@ class Pipeline:
         if row["state"] == "interrupted" and not answer and st.get("entry"):
             kind, note = st["entry"]["kind"], st["entry"]["note"]  # replay the same run; finished steps are reused
         else:
-            kind = st.get("phase") if st.get("phase") in ("merge", "build", "solution") else "feature"
+            kind = st.get("phase") if st.get("phase") in ("merge", "build", "solution", "fix") else "feature"
             note = f"Owner's answer to \"{row['question']}\": {answer}" if answer else ""
             self._begin(item, kind, note)
         work = self._entry(item, kind, note)
@@ -211,8 +215,10 @@ class Pipeline:
         for name in ("MISSING", "DUPLICATE"):
             if (v := field(card, name)) and v.lower() != "none":
                 raise Waiting(f"Intake: {name.lower()}: {v}")
+        if kind == "bug":
+            return await self._bug(item, title, request, card)
         if kind not in BUILDABLE:
-            raise Waiting(f"Intake sorted this as {kind or 'unclear'}; only feature and change run in this version.")
+            raise Waiting(f"Intake sorted this as {kind or 'unclear'}; only feature, change and bug run in this version.")
 
         work, company = self.cfg.root / "work" / item, self.cfg.root / "company"
         ctx = (f"Company Knowledge: {company} (vision doc: {company / 'vision.md'})\nRepos:\n" +
@@ -267,7 +273,99 @@ class Pipeline:
     async def _design_plan_build(self, item: str, title: str, docs: str) -> None:
         await self._plan_and_build(item, title, await self._solution_and_design(item, docs))
 
-    async def _plan_and_build(self, item: str, title: str, docs: str) -> None:
+    async def _bug(self, item: str, title: str, request: str, card: str) -> None:
+        """Diagnose: root cause and a failing test, proven to fail on today's code. Then the fix."""
+        work, known = self.cfg.root / "work" / item, {r["name"]: r for r in self.cfg.repos}
+        tests = work / "failing-test"
+        repos = "\n".join(f"- {r['name']} ({r['stack']}) at {self.cfg.root / r['path']}, test command: {r['test']}"
+                          for r in self.cfg.repos)
+        self._stage(item, "Diagnose")
+        note = ""
+        for _ in range(self.cfg.max_rounds):
+            r = f"-r{self._next(item, 'bug-investigator')}"
+            diag = await self.step(item, "bug-investigator",
+                                   f"Bug report:\n{request}\n\nIntake card:\n{card}\n\nRepos:\n{repos}\n"
+                                   f"Failing-test folder: {tests}\nRun git in a repo as git -C <repo path> ...{note}",
+                                   "builder", r)
+            if (v := field(diag, "MISSING")) and v.lower() != "none":
+                raise Waiting(f"The Bug Investigator needs one detail: {v}")
+            names = [n.strip() for n in (field(diag, "REPOS") or "").split(",") if n.strip().lower() not in ("", "none")]
+            if not names or [n for n in names if n not in known]:
+                raise Waiting(f"No root cause in a known repo (REPOS: {field(diag, 'REPOS')}; the config has "
+                              f"{', '.join(known)}). Diagnosis: work/{item}/bug-investigator{r}.md")
+            if not (problem := self._red(item, tests, {n: known[n] for n in names}, r)):
+                break
+            note = f"\n\nYour failing test did not prove the bug. Fix the test, not the code:\n{problem}"
+        else:
+            raise Waiting(f"No failing test proved the bug in {self.cfg.max_rounds} rounds. Last diagnosis: "
+                          f"work/{item}/bug-investigator{r}.md. Add a detail to the report, or stop.")
+        self._save(item, phase="fix", title=title, request=request, diagnosis=str(work / f"bug-investigator{r}.md"),
+                   bug_repos=names)
+        if (v := field(diag, "DATA")) and v.lower() != "none":
+            raise Waiting(f"Stored data went wrong: {v}. Repairing data is yours. Answer to go ahead with the "
+                          "code fix, or stop.")
+        if (field(diag, "ROUTE") or "fix").lower().startswith("design"):
+            raise Waiting(f"The cause is in the design, so a code fix may only hide it: {field(diag, 'CAUSE')}. "
+                          "Answer to fix it in code anyway, or submit it as a change.")
+        await self._fix(item, "")
+
+    def _red(self, item: str, tests: Path, repos: dict[str, dict], r: str) -> str | None:
+        """The investigator's test must fail on today's code, where the repo's tests pass without it.
+        None when it does; else what went wrong, for the investigator."""
+        work, cache = self.cfg.root / "work" / item, sandbox.cache_dir(item)
+        have = sorted(d.name for d in tests.iterdir() if d.is_dir()) if tests.is_dir() else []
+        if not have:
+            return "There is no test in the failing-test folder."
+        if extra := [n for n in have if n not in repos]:
+            return f"Tests in {', '.join(extra)}, which the fix does not change. Put the test in a repo the fix changes."
+        for name in have:
+            repo, wt = repos[name], work / f"red-{name}"
+            path = self.cfg.root / repo["path"]
+            if wt.exists():  # left by a run that was cut off
+                subprocess.run([*SAFE_GIT, "-C", str(path), "worktree", "remove", "--force", str(wt)], capture_output=True)
+            git(path, "worktree", "add", "-q", "--detach", str(wt))
+            try:
+                cmd = shlex.split(repo["test"])
+                before = sandbox.run(cmd, wt, cache)
+                if before.returncode != 0:
+                    raise Waiting(f"{name}'s tests already fail on {git(path, 'rev-parse', '--abbrev-ref', 'HEAD').strip()} "
+                                  f"without the new test, so the bug can't be proven. Fix them first. "
+                                  f"Output: work/{item}/red-{name}{r}.log")
+                if problem := _copy_tests(tests / name, wt):
+                    return problem
+                after = sandbox.run(cmd, wt, cache)
+                (work / f"red-{name}{r}.log").write_text(after.stdout + after.stderr)
+                if after.returncode == 0:
+                    return (f"{name}: the test command passes with your test in place, so it does not show the bug.\n"
+                            f"{(after.stdout + after.stderr)[-2000:]}")
+            finally:
+                git(path, "worktree", "remove", "--force", str(wt))
+        return None
+
+    async def _fix(self, item: str, note: str) -> None:
+        """Fix a diagnosed bug: a security check first if it is a security bug, the Tech Lead when the fix
+        spans repos, then the build with the failing test already in place."""
+        st, work = self._load(item), self.cfg.root / "work" / item
+        known = {r["name"]: r for r in self.cfg.repos}
+        docs = (f"Bug report:\n{st['request']}\nDiagnosis (root cause and fix proposal): {st['diagnosis']}\n"
+                f"Failing test: {work / 'failing-test'}. It is already in the repo. Make it pass; never change it.")
+        if note:
+            docs += f"\n{note}"
+        diag = Path(st["diagnosis"]).read_text()
+        if (field(diag, "SECURITY") or "no").lower().startswith("yes") and self._on("security-reviewer"):
+            self._stage(item, "Trust")
+            sec = await self.step(item, "security-reviewer", f"Requirement check. This is a security bug.\n{docs}",
+                                  "builder", "-bug")
+            if verdict(sec) == "blocked":
+                raise Waiting(f"The Security Reviewer blocked this fix. Why: work/{item}/security-reviewer-bug.md")
+            if verdict(sec) == "added":
+                docs += f"\nSecurity requirements (must also be met): {work / 'security-reviewer-bug.md'}"
+        if len(st["bug_repos"]) > 1:
+            return await self._plan_and_build(item, st["title"], docs, seed=work / "failing-test")
+        await self._build(item, st["title"], [known[st["bug_repos"][0]]], docs,
+                          plan=st["diagnosis"], seed=work / "failing-test")
+
+    async def _plan_and_build(self, item: str, title: str, docs: str, seed: Path | None = None) -> None:
         self._stage(item, "Plan")
         repos = "\n".join(f"- {r['name']} ({r['stack']}) at {self.cfg.root / r['path']}" for r in self.cfg.repos)
         plan = await self.step(item, "tech-lead", f"{docs}\n\nRepos:\n{repos}", "builder")
@@ -278,7 +376,7 @@ class Pipeline:
         known = {r["name"]: r for r in self.cfg.repos}
         if not names or (bad := [n for n in names if n not in known]):
             raise Waiting(f"Plan names repos {names or 'none'}; the config has {', '.join(known)}.")
-        await self._build(item, title, [known[n] for n in names], docs)
+        await self._build(item, title, [known[n] for n in names], docs, seed=seed)
 
     async def _solution_and_design(self, item: str, docs: str) -> str:
         """Solution and design tracks in parallel, then the trust gate. Returns docs plus the approved designs."""
@@ -345,7 +443,8 @@ class Pipeline:
     def _on(self, agent: str) -> bool:
         return self.cfg.agents[agent].on
 
-    async def _build(self, item: str, title: str, repos: list[dict], req_docs: str, guidance: str = "") -> None:
+    async def _build(self, item: str, title: str, repos: list[dict], req_docs: str, guidance: str = "",
+                     plan: str | None = None, seed: str | Path | None = None) -> None:
         """Build a slice: one or more repos, each in its own worktree, tested together, merged together."""
         cfg, work = self.cfg, self.cfg.root / "work" / item
         one = len(repos) == 1
@@ -359,11 +458,18 @@ class Pipeline:
                 # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
                 built[repo["name"]] = {"base": base, "branch": branch, "worktree": str(wt),
                                        "gitdir": (wt / ".git").read_text().split("gitdir:", 1)[1].strip()}
-            self._save(item, phase="build", title=title, repos=repos, req_docs=req_docs, built=built)
+                if seed and (Path(seed) / repo["name"]).is_dir():  # a bug's failing test goes in first
+                    if problem := _copy_tests(Path(seed) / repo["name"], wt):
+                        raise Failed(problem)
+                    b = built[repo["name"]]
+                    self._commit(path, [f"--git-dir={b['gitdir']}", f"--work-tree={wt}"], f"{item}: failing test for {title}")
+            self._save(item, phase="build", title=title, repos=repos, req_docs=req_docs, built=built,
+                       plan=str(plan) if plan else None, seed=str(seed) if seed else None)
             st = self._load(item)
         built = st["built"]
         self.worktrees[item] = [(cfg.root / r["path"], Path(built[r["name"]]["worktree"])) for r in repos]
-        docs = f"{req_docs}\nPlan: {work / 'tech-lead.md'}"
+        docs = f"{req_docs}\nPlan: {plan or st.get('plan') or work / 'tech-lead.md'}"
+        seed = seed or st.get("seed")
         cache = sandbox.cache_dir(item)
         findings = {r["name"]: guidance for r in repos}
         passed, last = set(), ""
@@ -380,7 +486,7 @@ class Pipeline:
                     continue
                 r = f"-r{rounds}" if one else f"-{repo['name']}-r{rounds}"
                 if problem := await self._build_repo(item, title, repo, built[repo["name"]], docs, req_docs,
-                                                     findings[repo["name"]], r, rounds, one, cache):
+                                                     findings[repo["name"]], r, rounds, one, cache, seed):
                     findings[repo["name"]], last = problem
                 else:
                     passed.add(repo["name"])
@@ -400,7 +506,7 @@ class Pipeline:
         self._save(item, phase="merge")
         await self._finish(item)
 
-    async def _build_repo(self, item, title, repo, b, docs, req_docs, findings, r, rounds, one, cache):
+    async def _build_repo(self, item, title, repo, b, docs, req_docs, findings, r, rounds, one, cache, seed=None):
         """One round for one repo: build, QA, review, gate. None when it passes, else (findings, file)."""
         cfg, work = self.cfg, self.cfg.root / "work" / item
         path, test, wt = cfg.root / repo["path"], repo["test"], Path(b["worktree"])
@@ -419,6 +525,9 @@ class Pipeline:
         self._commit(path, wgit, f"{item}: QA tests (round {rounds})")
         if verdict(qa) != "pass":
             return qa, f"qa{r}.md"
+        if seed and (changed := _changed_tests(Path(seed) / repo["name"], wt)):
+            return (f"The bug's failing test was changed or deleted: {', '.join(changed)}. Put it back exactly as it "
+                    "was and fix the code instead.", "failing-test")
         diff = work / f"diff{r}.patch"
         diff.write_text(git(path, *wgit, "diff", f"{b['base']}...HEAD"))
         self._save(item, diffs=self._load(item).get("diffs", {}) | {repo["name"]: str(diff)})
@@ -549,3 +658,28 @@ def summary(text: str) -> str:
     """The first few plain lines of an agent's output, for the team view."""
     lines = [ln.strip(" #*-|") for ln in (text or "").splitlines() if ln.strip() and not ln.startswith("VERDICT:")]
     return " ".join(lines)[:300]
+
+
+def _copy_tests(src: Path, dst: Path) -> str | None:
+    """Copy an agent's test files into a worktree. Plain files only: a link could point anywhere."""
+    for f in sorted(src.rglob("*")):
+        if f.is_symlink():
+            return f"{f.relative_to(src)} is a link; write the test as a plain file."
+        if f.is_file():
+            to = dst / f.relative_to(src)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, to)
+    return None
+
+
+def _changed_tests(src: Path, wt: Path) -> list[str]:
+    """The failing test's files that are no longer exactly as the investigator wrote them."""
+    if not src.is_dir():
+        return []
+    out = []
+    for f in sorted(src.rglob("*")):
+        if f.is_file() and not f.is_symlink():
+            rel = f.relative_to(src)
+            if not (wt / rel).is_file() or (wt / rel).read_bytes() != f.read_bytes():
+                out.append(str(rel))
+    return out

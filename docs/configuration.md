@@ -87,7 +87,7 @@ models:
 | Key | Meaning |
 |---|---|
 | `default` | Every agent not named below |
-| `agents` | Per agent. Built in: Opus for the analysts, architects and reviewers; Haiku for Intake and App Knowledge |
+| `agents` | Per agent. Built in: Opus for the analysts, architects, reviewers and the Bug Investigator; Haiku for Intake and App Knowledge |
 | `builders` | Per stack, for the Builder |
 
 Known ids: `claude-fable-5-2`, `claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5-5`, `claude-sonnet-5`, `claude-haiku-5-5`.
@@ -160,7 +160,7 @@ front_door:
   project: 5              # the GitHub project number
 ```
 
-`factory sync` runs issues labelled `factory`, reads `/answer` comments, and moves each card through the Stage field. Needs the GitHub CLI signed in (`gh auth login`). Only GitHub is supported.
+`factory sync` runs issues labelled `factory`, reads `/answer` comments, and moves each card through the Stage field. Its options are Intake, Diagnose, Requirement, Solution, Trust, Plan, Build, QA, Waiting on you, Done and Failed; on a board made before an option existed, add it in GitHub (the sync prints which). Needs the GitHub CLI signed in (`gh auth login`). Only GitHub is supported.
 
 ## team
 
