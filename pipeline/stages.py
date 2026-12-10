@@ -611,6 +611,13 @@ class Pipeline:
                        plan=str(plan) if plan else None, seed=str(seed) if seed else None)
             st = self._load(item)
         built = st["built"]
+        for r in repos:  # a worktree removed since (by hand, or by an older factory on a crash): rebuild it from its branch
+            b, path = built[r["name"]], cfg.root / r["path"]
+            if not Path(b["worktree"]).exists():
+                git(path, "worktree", "prune")
+                git(path, "worktree", "add", "-q", b["worktree"], b["branch"])
+                b["gitdir"] = (Path(b["worktree"]) / ".git").read_text().split("gitdir:", 1)[1].strip()
+                self._save(item, built=built)
         self.worktrees[item] = [(cfg.root / r["path"], Path(built[r["name"]]["worktree"])) for r in repos]
         docs = f"{req_docs}\nPlan: {plan or st.get('plan') or work / 'tech-lead.md'}"
         seed = seed or st.get("seed")

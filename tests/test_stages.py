@@ -145,6 +145,24 @@ def test_merge_conflict_fails_and_leaves_your_checkout_clean(tmp_path):
     assert subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True).stdout == ""
 
 
+def test_resume_rebuilds_a_removed_worktree_from_its_branch(tmp_path):
+    import shutil
+    cfg, repo = project(tmp_path)
+    down = {"qa": True}
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if down.get(agent):
+            raise RuntimeError("model API down")
+        return await scripted()(cfg_, item, agent, prompt, **kw)
+
+    pipe = stages.Pipeline(cfg, run)
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    shutil.rmtree(cfg.root / "work" / item / "worktree")
+    down["qa"] = False
+    asyncio.run(pipe.resume(item))
+    assert status.item(item)["state"] == "done" and merged(repo)
+
+
 def test_an_unexpected_error_interrupts_and_resume_carries_on(tmp_path):
     cfg, repo = project(tmp_path)
     down = {"qa": True}
