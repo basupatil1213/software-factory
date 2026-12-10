@@ -580,7 +580,10 @@ class Pipeline:
                     start = [f"{remote}/{base}"]
                 git(path, "worktree", "add", "-q", "-b", branch, str(wt), *start)
                 # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
+                # since: where the change starts. Your local base may be behind the remote's, and diffing against
+                # it would show teammates' merged work as part of this change.
                 built[repo["name"]] = {"base": base, "branch": branch, "worktree": str(wt),
+                                       "since": git(path, "rev-parse", *(start or ["HEAD"])).strip(),
                                        "gitdir": (wt / ".git").read_text().split("gitdir:", 1)[1].strip()}
                 if warm := config.warm_command(repo):  # only your code is here yet, so it may use the network
                     out = sandbox.run(shlex.split(warm), wt, sandbox.cache_dir(item), network=True, docker=cfg.docker)
@@ -661,7 +664,7 @@ class Pipeline:
             return (f"The bug's failing test was changed or deleted: {', '.join(changed)}. Put it back exactly as it "
                     "was and fix the code instead.", "failing-test")
         diff = work / f"diff{r}.patch"
-        diff.write_text(git(path, *wgit, "diff", f"{b['base']}...HEAD"))
+        diff.write_text(git(path, *wgit, "diff", f"{b.get('since', b['base'])}...HEAD"))
         self._save(item, diffs=self._load(item).get("diffs", {}) | {repo["name"]: str(diff)})
         review = await self.step(item, "code-reviewer", f"{part}{docs}\nDiff: {diff}", "pipeline", r, worktree=wt)
         if verdict(review) != "approve":

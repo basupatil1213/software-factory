@@ -153,3 +153,5 @@ def test_a_pr_item_starts_from_the_remotes_latest_base(tmp_path, monkeypatch):
     files = subprocess.run(["git", "-C", str(bare), "ls-tree", "-r", "--name-only", f"factory/{item}"],
                            capture_output=True, text=True).stdout.split()
     assert "teammate.py" in files and not (repo / "teammate.py").exists()  # your clone is untouched
+    diffs = "".join(p.read_text() for p in (cfg.root / "work" / item).glob("diff*.patch"))
+    assert diffs and "teammate.py" not in diffs  # the reviewer sees only this change
