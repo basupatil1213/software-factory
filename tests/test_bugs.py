@@ -179,3 +179,23 @@ def test_a_new_round_starts_with_an_empty_test_folder(tmp_path):
 
     asyncio.run(stages.Pipeline(cfg, run).submit("x"))
     assert merged(repo) and not (repo / "tests" / "test_stray.sh").exists()
+
+
+def test_a_report_about_tests_that_already_fail_goes_on_when_you_say_so(tmp_path):
+    cfg, repo = bug_project(tmp_path)
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "already.sh").write_text("exit 1\n")  # the suite is red on the base
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "red"], check=True)
+    calls = []
+
+    def fixes_both(worktree, prompt):
+        (worktree / "app.py").write_text("x = 2\n")
+        (worktree / "tests" / "already.sh").write_text("exit 0\n")
+
+    run = bug_run(builder=fixes_both, calls=calls)
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("the suite is red"))
+    assert status.item(item)["state"] == "waiting" and "already red" in status.item(item)["question"]
+    asyncio.run(stages.Pipeline(cfg, run).resume(item, "Already red: that is the report."))
+    assert merged(repo) and status.item(item)["state"] == "done"
+    assert [a for a, _ in calls].count("bug-investigator") == 1  # the diagnosis was kept, not redone

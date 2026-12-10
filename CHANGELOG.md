@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`factory dashboard`:** a page on this machine (127.0.0.1 only) that refreshes itself: every item with its stage, round, cost and age, the agent working now and for how long, each step with its verdict and document, each agent run with its time and cost, and an answer box for waiting items. It reads the status database and the work folder, so there is nothing new to run.
+- **Notifications:** a desktop notification when an item waits on you, finishes or fails, and a Slack message if `notify.slack_webhook_env` names a webhook. A security item's message carries no details.
+- **Fixed:** a bug report about tests that already fail on the base stopped for good, because the bug could not be proven. Answer `already red` and their failure is the proof; the fix must then make every test pass.
+- **Fixed:** agents' own sandbox still denied every `.pem` file and every `.env.*` file, so HTTPS clients could not load the public CA bundle and `git status` failed on the example env file. It now denies private keys and real env files only.
 - **Any stack:** a stack without its own guide gets the general builder, which learns the stack from the repo. Put your own guide in `factory-stacks/<stack>/builder.md`. Package caches (Maven, Gradle, Go, Cargo, npm) live in the item's cache, and java, kotlin, go, rust, ruby and dotnet get their package hosts.
 - **`warm`:** before any agent runs, the pipeline fills the item's package cache with your own unchanged code and network allowed. Default for java, kotlin and android, whose tools ignore the agents' proxy.
 - **`sandbox.docker`:** the test gate, apps for QA and agents' commands may use Docker, for Testcontainers and compose. Off by default.

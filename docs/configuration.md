@@ -234,6 +234,16 @@ skills:
 - **Change one of the factory's:** copy it to `factory-skills/skills/<same name>/` and edit the copy. Same name wins.
 - **Check what each agent gets:** `factory skills factory.yaml`.
 
+## notify
+
+```yaml
+notify:
+  desktop: true                     # macOS notification centre, or notify-send on Linux
+  slack_webhook_env: FACTORY_SLACK  # optional: the env var that holds a Slack incoming-webhook URL
+```
+
+You hear when an item waits on you, finishes or fails. Put the webhook URL in the environment, never in this file; agents never see it. A security item's message says only that details are in the dashboard.
+
 ## wip_limit
 
 ```yaml

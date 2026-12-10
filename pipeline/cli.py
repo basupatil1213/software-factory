@@ -154,6 +154,9 @@ def main() -> None:
     s = sub.add_parser("stop", help="end a waiting or interrupted item; nothing merges or pushes")
     s.add_argument("config")
     s.add_argument("item")
+    s = sub.add_parser("dashboard", help="a live page on this machine: every item, its steps and documents; answer from it")
+    s.add_argument("config")
+    s.add_argument("--port", type=int, default=8765)
     s = sub.add_parser("answer", help="answer a waiting item; it carries on from where it stopped (\"stop\" ends it)")
     s.add_argument("config")
     s.add_argument("item")
@@ -190,6 +193,10 @@ def main() -> None:
     if a.cmd == "answer":
         asyncio.run(stages.Pipeline(cfg, board=make_board(cfg)).resume(a.item, a.text))
         sys.exit(show(cfg))
+    if a.cmd == "dashboard":
+        from pipeline import dashboard
+        dashboard.serve(cfg, a.config, a.port)
+        sys.exit(0)
     if a.cmd == "sync":
         sys.exit(sync(cfg))
     if a.cmd == "submit":

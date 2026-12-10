@@ -28,6 +28,8 @@ It works for any project: you describe your repos and their test commands in one
 - **Security issues.** Triage first, then a proven hole, the fix and a security check of the fix. Nothing about the hole goes on the board, and a security fix is never pushed on its own.
 - **Several repos in one change.** Each repo builds in its own worktree, they are tested together, and they merge together or not at all.
 - **Any stack.** Each repo names its own test command. Python, web, iOS, Android, infrastructure and AI evals come with builder guides, any other stack gets a general builder, and you can add your own guide. Tests that start containers can use Docker.
+- **A live dashboard.** `factory dashboard` opens a page on your machine: every item, the agent working now, each step with its verdict, cost and time, every document, and an answer box for the questions waiting on you.
+- **Tells you when it needs you.** A desktop notification when an item waits on you, finishes or fails, and a Slack message too if you set a webhook.
 - **Picks up where it stopped** after the laptop sleeps or the process ends.
 - **A GitHub Projects board** to file work, follow it and answer questions with `/answer` comments.
 - **Team view.** Point everyone at one status database to see what the whole team is working on.
@@ -110,6 +112,7 @@ Or comment `/answer ...` on its issue; the next `factory sync` picks it up.
 | `factory init <config>` | Creates the status tables and the knowledge store |
 | `factory bootstrap <config>` | App Knowledge reads every repo and writes cited pages |
 | `factory submit [--security] <config> "<request>"` | Runs one request through the factory; `--security` keeps its details off the board |
+| `factory dashboard <config> [--port 8765]` | A live page on this machine: items, the step running now, documents, and an answer box |
 | `factory status <config>` | Lists items with stage, rounds, cost and open questions |
 | `factory answer <config> <item> "<text>"` | Answers a waiting item; it carries on. The answer `stop` ends it |
 | `factory stop <config> <item>` | Ends a waiting or interrupted item; nothing merges or pushes |

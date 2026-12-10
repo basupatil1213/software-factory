@@ -58,4 +58,6 @@ ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS pid int;  -- the process runn
 ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS owner text;    -- whose factory runs it (git email)
 ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS project text;  -- several projects can share one database
 ALTER TABLE factory.handoffs ADD COLUMN IF NOT EXISTS summary text;  -- a few lines, so teammates see progress  -- last /answer used
+ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS step text;              -- the agent working now, e.g. builder-r2
+ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS step_since timestamptz;  -- when it started
 CREATE UNIQUE INDEX IF NOT EXISTS items_issue_once ON factory.items (issue);  -- one item per board issue

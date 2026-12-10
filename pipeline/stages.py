@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from pipeline import board as gh_board
-from pipeline import runner, sandbox, status
+from pipeline import notify, runner, sandbox, status
 from pipeline import config
 from pipeline.config import Config
 
@@ -96,7 +96,11 @@ class Pipeline:
         done = hashlib.sha256(f"{agent}\n{prompt}".encode()).hexdigest()[:16]
         if self._finished(item, agent, prompt, suffix):
             return path.read_text()
-        res = await self.run(self.cfg, item, agent, prompt, **kw)
+        status.update_item(item, step=f"{agent}{suffix}", step_since=datetime.now().astimezone())
+        try:
+            res = await self.run(self.cfg, item, agent, prompt, **kw)
+        finally:
+            status.update_item(item, step=None, step_since=None)
         text = res.get("text") or ""
         path.write_text(text)
         verdict_, rel = verdict(text) or field(text, "TYPE"), str(path.relative_to(self.cfg.root))
@@ -145,6 +149,8 @@ class Pipeline:
                                st["req_docs"], guidance=note, plan=st.get("plan"), seed=st.get("seed"))
         if kind == "diagnose":  # a security issue past its triage
             return self._bug(item, st["title"], f"{st['request']}\n\n{note}".strip(), st["card"])
+        if kind == "red":  # the base's tests already failed; the answer says whether that is the bug
+            return self._red_again(item, note)
         if kind == "fix":  # the bug is diagnosed and its failing test proven
             return self._fix(item, note)
         if kind == "solution":  # approved tracks are kept; the rest runs again with the answer
@@ -208,13 +214,20 @@ class Pipeline:
         if row["state"] == "interrupted" and not answer and st.get("entry"):
             kind, note = st["entry"]["kind"], st["entry"]["note"]  # replay the same run; finished steps are reused
         else:
-            kind = st.get("phase") if st.get("phase") in ("merge", "build", "solution", "fix", "diagnose") else "feature"
+            kind = st.get("phase") if st.get("phase") in ("merge", "build", "solution", "fix", "diagnose", "red") else "feature"
             note = f"Owner's answer to \"{row['question']}\": {answer}" if answer else ""
             self._begin(item, kind, note)
         work = self._entry(item, kind, note)
         status.update_item(item, state="running", question=None)
         self._say(item, f"Resumed with your answer: {answer}" if answer else "Resumed after an interruption.", "Resumed.")
         await self._run(item, work)
+
+    def _notify(self, item: str, what: str, text: str) -> None:
+        """A security item's details stay on this machine's dashboard: Slack and the desktop get no details."""
+        title = status.item(item)["title"]
+        if self._load(item).get("quiet"):
+            text = "Details are in the dashboard."
+        notify.send(self.cfg, f"{what}: {title}", text)
 
     def _save(self, item: str, **fields) -> None:
         """Where the item is, so it can resume: work/<item>/state.json."""
@@ -232,10 +245,12 @@ class Pipeline:
             self._stage(item, "Done", state="done")
             done = self._load(item).get("finished", "Merged. Done.")
             self._say(item, done, done)
+            self._notify(item, "Done", done)
         except Waiting as w:
             self._stage(item, "Waiting on you", state="waiting", question=str(w))
             self._say(item, f"**Waiting on you.** {w}",
                       "**Waiting on you.** The question is in `factory status`: security details stay off the board.")
+            self._notify(item, "Waiting on you", str(w))
         except Interrupted as e:  # keep the worktree and the saved place; resume carries on
             status.update_item(item, state="interrupted", question=f"{status.INTERRUPTED} ({e})"[:500])
             self._say(item, f"**Interrupted.** {e}. It carries on with resume or the next sync.",
@@ -245,6 +260,7 @@ class Pipeline:
             status.update_item(item, stage="Failed", state="failed", question=reason[:500])
             self._stage(item, "Failed")
             self._say(item, f"**Failed.** {reason}", "**Failed.** The reason is in `factory status`.")
+            self._notify(item, "Failed", reason)
             for repo, wt in self.worktrees.pop(item, []):  # keep the branches for a look; drop the checkouts
                 subprocess.run([*SAFE_GIT, "-C", str(repo), "worktree", "remove", "--force", str(wt)], capture_output=True)
 
@@ -370,12 +386,18 @@ class Pipeline:
             if not names or [n for n in names if n not in known]:
                 raise Waiting(f"No root cause in a known repo (REPOS: {field(diag, 'REPOS')}; the config has "
                               f"{', '.join(known)}). Diagnosis: work/{item}/bug-investigator{r}.md")
+            self._save(item, phase="red", title=title, request=request, card=card, red_round=r, bug_repos=names)
             if not (problem := self._red(item, tests, {n: known[n] for n in names}, r)):
                 break
             note = f"\n\nYour last failing test did not prove the bug. Write a better test; do not touch the code:\n{problem}"
         else:
             raise Waiting(f"No failing test proved the bug in {self.cfg.max_rounds} rounds. Last diagnosis: "
                           f"work/{item}/bug-investigator{r}.md. Add a detail to the report, or stop.")
+        await self._proven(item, title, request, diag, r, names)
+
+    async def _proven(self, item: str, title: str, request: str, diag: str, r: str, names: list[str]) -> None:
+        """The bug is proven: save the diagnosis, stop for data or design causes, then fix."""
+        work = self.cfg.root / "work" / item
         self._save(item, phase="fix", title=title, request=request, diagnosis=str(work / f"bug-investigator{r}.md"),
                    bug_repos=names)
         if not empty(v := field(diag, "DATA")):
@@ -386,9 +408,10 @@ class Pipeline:
                           "Answer to fix it in code anyway, or submit it as a change.")
         await self._fix(item, "")
 
-    def _red(self, item: str, tests: Path, repos: dict[str, dict], r: str) -> str | None:
+    def _red(self, item: str, tests: Path, repos: dict[str, dict], r: str, already_red: bool = False) -> str | None:
         """The investigator's test must fail on today's code, where the repo's tests pass without it.
-        None when it does; else what went wrong, for the investigator."""
+        None when it does; else what went wrong, for the investigator. already_red: you said the report is
+        about tests that already fail, so their failure is the proof."""
         work, cache = self.cfg.root / "work" / item, sandbox.cache_dir(item)
         have = sorted(d.name for d in tests.iterdir() if d.is_dir()) if tests.is_dir() else []
         if not have:
@@ -406,10 +429,11 @@ class Pipeline:
                 # Today's code, before any agent file is copied in: network is allowed so it can install packages.
                 before = sandbox.run(cmd, wt, cache, network=True, docker=self.cfg.docker)
                 (work / f"red-{name}{r}-before.log").write_text(before.stdout + before.stderr)
-                if before.returncode != 0:
+                if before.returncode != 0 and not already_red:
                     raise Waiting(f"{name}'s tests already fail on {git(path, 'rev-parse', '--abbrev-ref', 'HEAD').strip()} "
-                                  f"without the new test, so the bug can't be proven. Fix them first. "
-                                  f"Output: work/{item}/red-{name}{r}-before.log")
+                                  f"without the new test. If this report is about those failing tests, answer "
+                                  f"\"already red\": their failure is the proof, and the fix must make every test "
+                                  f"pass. Otherwise fix them first, or stop. Output: work/{item}/red-{name}{r}-before.log")
                 if problem := _copy_tests(tests / name, wt):
                     return problem
                 after = sandbox.run(cmd, wt, cache, docker=self.cfg.docker)
@@ -420,6 +444,16 @@ class Pipeline:
             finally:
                 git(path, "worktree", "remove", "--force", str(wt))
         return None
+
+    async def _red_again(self, item: str, note: str) -> None:
+        st, work = self._load(item), self.cfg.root / "work" / item
+        if "already red" not in note.lower():  # anything else: the investigator looks again with your answer
+            return await self._bug(item, st["title"], f"{st['request']}\n\n{note}".strip(), st["card"])
+        known, r, names = {x["name"]: x for x in self.cfg.repos}, st["red_round"], st["bug_repos"]
+        self._stage(item, "Diagnose")
+        if problem := self._red(item, work / "failing-test", {n: known[n] for n in names}, r, already_red=True):
+            raise Waiting(f"The failing test still did not prove the bug: {problem[:500]}")
+        await self._proven(item, st["title"], st["request"], (work / f"bug-investigator{r}.md").read_text(), r, names)
 
     async def _fix(self, item: str, note: str) -> None:
         """Fix a diagnosed bug: a security check first if it is a security bug, the Tech Lead when the fix

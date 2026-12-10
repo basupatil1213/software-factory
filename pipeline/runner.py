@@ -35,7 +35,7 @@ WEB_TOOLS = ["WebFetch", "WebSearch"]
 # No claude.ai connectors, other MCP servers or auto memory: an agent sees only its own tools.
 # This also cuts each turn from about 60k tokens of context to about 2k.
 ISOLATION_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|KEY|CREDENTIAL|AUTH|DATABASE_URL|_DSN|COOKIE|SESSION|^GH_|^GITHUB_|^AWS_|"
+SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|KEY|CREDENTIAL|AUTH|DATABASE_URL|_DSN|COOKIE|SESSION|WEBHOOK|^GH_|^GITHUB_|^AWS_|"
                          r"^AZURE_|^GOOGLE_|^PG", re.I)
 
 

@@ -103,6 +103,7 @@ class Config:
     stacks_dir: Path | None = None                     # the project's own builder guides, <dir>/<stack>/builder.md
     docker: bool = False                               # sandbox.docker: the gate and agents may use Docker
     finish: dict = field(default_factory=lambda: {"mode": "merge", "remote": "origin"})
+    notify: dict = field(default_factory=lambda: {"desktop": True})  # desktop, slack_webhook_env
 
     @property
     def knowledge_home(self) -> Path:
@@ -250,7 +251,8 @@ def load(path: str | Path) -> Config:
                   int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door,
                   skill_changes, skills_dir, domains, warnings, qa,
                   (raw.get("qa") or {}).get("browser", "@playwright/mcp@0.0.86"), knowledge_store, knowledge_path,
-                  (raw.get("team") or {}).get("database"), stacks_dir, docker, finish)
+                  (raw.get("team") or {}).get("database"), stacks_dir, docker, finish,
+                  {"desktop": True} | (raw.get("notify") or {}))
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:

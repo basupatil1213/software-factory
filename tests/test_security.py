@@ -82,13 +82,14 @@ def test_contain_waits_then_the_answer_goes_straight_to_diagnosis(tmp_path):
     assert names.count("intake") == 1 and names.count("security-reviewer") == 2  # triage once, fix check once
 
 
-def test_no_risk_waits_for_you(tmp_path):
+def test_no_risk_waits_for_you(tmp_path, no_notifications):
     cfg, repo = bug_project(tmp_path)
     item = asyncio.run(stages.Pipeline(cfg, sec_run(brief=BRIEF.replace("confirmed", "none"))).submit("x"))
     assert "no real risk" in status.item(item)["question"] and not merged(repo)
+    assert len(no_notifications) == 1 and no_notifications[0][0].startswith("Waiting on you: ")
 
 
-def test_submit_security_keeps_details_off_the_board(tmp_path):
+def test_submit_security_keeps_details_off_the_board(tmp_path, no_notifications):
     cfg, repo = bug_project(tmp_path)
     board = Board()
     secret = "the token is in the page source"
@@ -98,6 +99,7 @@ def test_submit_security_keeps_details_off_the_board(tmp_path):
     assert not any(secret in c or "anyone can read" in c or "x is 1" in c for c in board.comments)
     assert any("security-reviewer" in c for c in board.comments)  # the steps still show
     assert status.item(item)["title"] == "Security issue"  # the shared team view shows nothing more
+    assert no_notifications == [("Done: Security issue", "Details are in the dashboard.")]
     with status.connect() as c:
         assert not any(c.execute("SELECT summary FROM factory.handoffs WHERE item_id=%s AND summary IS NOT NULL",
                                  (item,)).fetchall())
