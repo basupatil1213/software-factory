@@ -58,6 +58,8 @@ repos:
 
 Every repo is a git checkout. One item can change several repos: the Tech Lead names them, each builds in its own worktree, and they merge together.
 
+Add `work/` and `.factory/` to the project's `.gitignore`. Write `company/vision.md` (what the product is for and what it will not do), or turn the Vision Reviewer off. Every option is in [configuration.md](configuration.md).
+
 ## 4. Where App Knowledge lives
 
 App Knowledge is the factory's notes about your app: how it works, past changes, research. Pick a store:

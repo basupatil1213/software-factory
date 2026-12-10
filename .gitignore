@@ -4,3 +4,4 @@ __pycache__/
 *.egg-info/
 .factory/
 work/
+.DS_Store

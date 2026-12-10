@@ -1,99 +1,167 @@
 # Software Factory
 
-A team of AI agents that takes a product from idea to measured releases, for any project.
+A team of AI agents that turns a product request into merged, tested code in your own repos.
 
-Agents talk to each other inside a stage. Plain code moves work between stages, and that code is the only part that merges or asks you anything.
+You write a request in plain words, such as "let members mark a todo done". The factory writes the requirement, designs the solution and the screens, checks them for security, plans the work, builds it in a separate git worktree, tests it, drives the running app in a browser, reviews the code, and merges it into your checkout. It stops and asks you when it needs a decision.
 
-**Start here:** [docs/setup.md](docs/setup.md) takes you from a fresh machine (macOS, Linux, or Windows with WSL2) to your first item. `factory doctor factory.yaml` checks your setup and says how to fix each gap.
+It works for any project: you describe your repos and their test commands in one `factory.yaml`. It runs on your machine, with your Claude access, and never pushes anything.
+
+## Contents
+
+- [What it does today](#what-it-does-today)
+- [Quick start](#quick-start)
+- [How work flows](#how-work-flows)
+- [Commands](#commands)
+- [Safety](#safety)
+- [Working as a team](#working-as-a-team)
+- [Documentation](#documentation)
+- [Development](#development)
+
+## What it does today
+
+| Area | State |
+|---|---|
+| Feature and change requests, from request to merge | Built, run live end to end |
+| Requirement, vision and security checks | Built |
+| Solution and screen design in parallel, with reviewers | Built |
+| Trust gate (threat model before any code) | Built |
+| Build, QA tests, code review, sandboxed test gate | Built |
+| QA on the running app in a browser, with screenshots | Built |
+| An item that changes more than one repo | Built and tested; not yet run live |
+| Resume after the laptop sleeps or the process ends | Built |
+| GitHub Projects board and `/answer` comments | Built |
+| Team view across machines | Built |
+| Bug, security fix and tech debt requests | Intake sorts them; their paths are not built yet |
+| Release, release watching, Product Strategist, Factory Coach | Designed, not built |
+
+Stacks with a builder: `python`, `web`, `ios`, `android`, `infrastructure`, `ai-evals`.
+
+Systems: macOS and Linux. Windows inside WSL2.
+
+## Quick start
+
+```bash
+git clone https://github.com/basupatil1213/software-factory.git ~/software-factory
+cd ~/software-factory && uv sync
+alias factory="$HOME/software-factory/.venv/bin/factory"
+createdb factory
+```
+
+Next to your repos, write a `factory.yaml`:
+
+```yaml
+project: my-app
+repos:
+  - { name: api, path: ./api, stack: python, test: uv run pytest -q, run: uv run python -m app }
+```
+
+Then:
+
+```bash
+factory doctor factory.yaml       # checks everything, names the fix for each gap
+factory init factory.yaml         # status tables and the knowledge store
+factory bootstrap factory.yaml    # the factory reads your repos once
+factory submit factory.yaml "Add a health endpoint that returns ok"
+factory status factory.yaml
+```
+
+The full guide, from a fresh machine, is [docs/setup.md](docs/setup.md). Every config option is in [docs/configuration.md](docs/configuration.md). A working example is [examples/sample-app](examples/sample-app).
 
 ## How work flows
 
 ```
-Product Strategist (19) ──features in roadmap order──▶ Intake (15)
-                                                          │
-            ┌─────────────────────────────────────────────┘
-            ▼
-  Requirement (1, with 2, 4, 10)
-            │
-     ┌──────┴──────┐
-     ▼             ▼
-  Solution       Design
-  (6 ↔ 7)        (8 ↔ 9)        run in parallel, kept in sync
-     └──────┬──────┘
-            ▼
-  Trust gate (10)  ▶  Plan (11)  ▶  Build (12 ↔ 13)  ▶  QA (14)  ▶  Release (17)  ▶  Watch (18)
-                                         ▲                 │                              │
-                                         └── Diagnose (16) ◀── bugs                       │
-                                                                                          │
-  outcomes and feedback ◀─────────────────────────────────────────────────────────────────┘
+request
+   │
+Intake ─── sorts it, checks for duplicates (yours and your team's)
+   │
+Requirement ─── Requirement Analyst, with Vision Reviewer, Market Research, Security Reviewer
+   │
+   ├──────────────────────┐
+Solution                Design            in parallel, each with its own reviewer
+(Solution Architect     (Product Designer
+ ↔ Architecture          ↔ Design Reviewer)
+ Reviewer)
+   ├──────────────────────┘
+   │
+Trust gate ─── Security Reviewer: threat model; sends findings back to a track, or asks you
+   │
+Plan ─── Tech Lead: which repos change, the contract between them, the steps
+   │
+Build ─── per repo, in its own worktree: Builder → QA tests → Code Reviewer → test gate (sandboxed)
+   │
+QA on the running app ─── starts the apps, QA walks every journey in a browser
+   │
+Merge ─── into your checkout, all repos or none; App Knowledge records the change
 ```
 
-Always on: App Knowledge (3), Company Knowledge, Factory Coach (5), the pipeline (code), the feedback loop.
+Agents talk to each other inside a stage. Plain Python moves work between stages, and only that code merges, writes to the board or asks you anything. Each maker and reviewer pair has a round limit (3 by default). When they can't agree, the item waits on you with the last findings. The Code Reviewer sends a build back only for real defects; design gaps and polish come back as follow-ups in the merge note.
 
-### When a run is cut off
+**When an item waits on you**, it has one question. Answer it and the item carries on from where it stopped:
 
-If the laptop sleeps or shuts down, or the process ends, the item is not lost. An agent that sends nothing for
-10 minutes after the laptop wakes (`idle_minutes` in its instructions) is stopped, and the item becomes
-**interrupted**. So does any item still marked running when its process is gone. `factory resume factory.yaml
-<item>` carries it on from its saved place: approved designs, the worktree and its round count are kept.
-`factory sync` resumes interrupted items by itself.
+```bash
+factory answer factory.yaml <item> "Accept the risk; it runs on localhost only."
+```
 
-### Stacks
+Or comment `/answer ...` on its issue; the next `factory sync` picks it up.
 
-Each repo names a stack, and the factory ships a builder for it: `python`, `web`, `ios`, `android`,
-`infrastructure` and `ai-evals` (prompts and their eval sets), in `factory/stacks/<stack>/builder.md`. The
-infrastructure builder never applies anything, and the ai-evals builder never lowers the pass bar.
+**When a run is cut off** (laptop sleep, shutdown, a killed process), the item becomes `interrupted`. `factory resume factory.yaml <item>` carries on from the last finished step; nothing finished runs twice. `factory sync` resumes interrupted items by itself.
 
-### QA on the running app
+## Commands
 
-A QA stage with `apps` gets a browser run after the test gate: the pipeline starts each repo in `up` with its
-`run` command (the changed repo from its worktree, all in the OS sandbox), waits for the URLs, and QA walks
-every journey as a member would, with screenshots, against the approved screens. A failure goes back to the
-builder like any other finding. The browser is the Playwright MCP server, pinned in `qa.browser`
-(default `@playwright/mcp@0.0.86`), and may open only the app's own origins.
+| Command | What it does |
+|---|---|
+| `factory doctor [config]` | Checks the machine and the project, and names the fix for each gap |
+| `factory check <config>` | Validates the config and prints each work type's path |
+| `factory init <config>` | Creates the status tables and the knowledge store |
+| `factory bootstrap <config>` | App Knowledge reads every repo and writes cited pages |
+| `factory submit <config> "<request>"` | Runs one request through the factory |
+| `factory status <config>` | Lists items with stage, rounds, cost and open questions |
+| `factory answer <config> <item> "<text>"` | Answers a waiting item; it carries on |
+| `factory resume <config> <item>` | Carries on an interrupted item |
+| `factory sync <config>` | Runs new board issues, answers and interrupted items; run it on a schedule |
+| `factory ask [--team] <config> "<question>"` | Asks App Knowledge; `--team` adds what the team is working on |
+| `factory team [--all] <config>` | What everyone on the team is working on |
+| `factory skills <config>` | Each agent's skills and where each comes from |
+
+## Safety
+
+Agents write and run code, so the factory treats that code as untrusted.
+
+- **OS sandbox.** Tests and apps the agents wrote run in sandbox-exec (macOS) or bubblewrap (Linux). They write only to the worktree, its cache and temp. The test gate has no network. Secret folders such as `~/.ssh` and `~/.aws` are hidden, and so are the factory's environment variables. On Linux, secret-named files inside a repo stay readable to those commands; agents' own tools still refuse them.
+- **Guards on every tool call.** No `rm -rf`, no force push, no dropping tables, no reading files that look like secrets, no shell tricks that hide a command.
+- **Agents never commit, push or merge.** The pipeline commits in the worktree and merges only into a clean checkout on its base branch. It never pushes.
+- **Narrow network.** Agents' commands reach only their stack's package hosts plus the hosts you list. The browser for QA opens only your app's own origins.
+- **Strict verdicts.** A stage moves on only on one exact `VERDICT:` line at the top of the agent's reply, so text quoted from code can't approve a stage.
+- **Your setup stays out.** Agents run with none of your Claude Code settings, plugins, connectors or memory.
+
+## Working as a team
+
+Everyone runs their own factory against their own checkouts. To see each other's work, point everyone at one status database:
 
 ```yaml
-qa:
-  stages:
-    - name: local
-      up: [api, web]
-      apps: { web: http://127.0.0.1:5173 }
+team:
+  database: postgresql://factory-db.internal/factory
 ```
 
-### When an item waits on you
+`factory team` lists the work in flight with owners and the latest steps. `factory ask --team` answers from it. Intake reads it, so it flags a request a teammate is already building. Code and the agents' full output stay on each machine. Details are in [docs/setup.md](docs/setup.md#7-a-team).
 
-An item stops at "Waiting on you" with one question: Intake needs something, the Vision Reviewer or Security
-Reviewer said no, the agents could not agree in the round limit, or your checkout moved before the merge.
-Answer it and it carries on from where it stopped, with your answer as the owner's decision:
+## Documentation
 
-- `factory answer factory.yaml <item> "<your answer>"`, or
-- a comment on its issue that starts with `/answer`, picked up by the next `factory sync`.
+- [docs/setup.md](docs/setup.md): from a fresh machine to your first item
+- [docs/configuration.md](docs/configuration.md): every `factory.yaml` option
+- [docs/design](docs/design): the full design; start with [00-overview.md](docs/design/00-overview.md)
+- [factory/agents](factory/agents): each agent's instructions
+- [factory/plugin/SOURCES.md](factory/plugin/SOURCES.md): where each shipped skill comes from, and its licence
+- [CHANGELOG.md](CHANGELOG.md)
 
-## Skills
+## Development
 
-Each agent gets a few skills: short guides that teach method, such as test-first or a review checklist.
-The factory ships 11, taken from well-used open-source collections; `factory/plugin/SOURCES.md` lists
-where each came from and its licence. An agent sees only the skills its file lists
-(`skills: [...]` in `factory/agents/<agent>.md`), never your own installed ones.
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
 
-A project changes them in its `factory.yaml`, without editing the factory:
-
-```yaml
-skills:
-  dir: factory-skills          # default; holds the project's own skills
-  agents:
-    builder: {add: [house-style], remove: [python-pro]}
-    code-reviewer: {add: [our-review-rules]}
+```bash
+uv sync
+createdb factory_test
+uv run pytest -q
 ```
 
-- **Add your own:** put it in `factory-skills/skills/<name>/SKILL.md` and add it to an agent.
-- **Change one of the factory's:** copy it to `factory-skills/skills/<same name>/` and edit the copy. Same name wins.
-- **Check what each agent gets:** `factory skills factory.yaml`.
-
-## Design
-
-The design is in [docs/design](docs/design). Start with [00-overview.md](docs/design/00-overview.md). The visual sign-off page is [docs/signoff/index.html](docs/signoff/index.html).
-
-## Status
-
-Built and tested through Plan, Build, QA (tests and the running app), Review and Merge. Release and After release are designed, not built.
+Security issues: see [SECURITY.md](SECURITY.md).
