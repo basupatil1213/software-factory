@@ -12,7 +12,9 @@ ALWAYS_BLOCKED = [
 DATA_EXT = ("json", "yaml", "yml", "txt", "env", "key", "pem", "p12", "pfx", "toml", "ini", "cfg", "conf",
             "properties", "csv", "xml")
 _WORD = r"(credentials?|secrets?|api[-_]?keys?)"
-_SECRET_NAMES = [r"\.env(\.[\w.]+)?", r"[^/\s]*\.pem", r"id_[rd]sa\w*", r"\.npmrc", r"\.netrc"]
+# A .env template (.env.example) is committed on purpose; a CA bundle (cacert.pem) is public. Neither is secret.
+_SECRET_NAMES = [r"\.env(?!\.(example|sample|template|dist)\b)(\.[\w.]+)?", r"[^/\s]*(key|priv)[^/\s]*\.pem",
+                 r"[^/\s]*\.(key|p12|pfx)", r"id_[rd]sa\w*", r"\.npmrc", r"\.netrc"]
 _SECRET_FILE = r"[^/\s]*" + _WORD + r"[^/\s.]*(\.(" + "|".join(DATA_EXT) + r"))?"
 # A folder whose name ends in secret or secrets (secrets/, my-secrets/) is secret as a whole; secretstorage/ is not.
 SECRET = re.compile(r"(^|/|\s)((" + "|".join(_SECRET_NAMES) + r")(/|$|\s)|" + _SECRET_FILE + r"($|\s)|"
@@ -20,7 +22,14 @@ SECRET = re.compile(r"(^|/|\s)((" + "|".join(_SECRET_NAMES) + r")(/|$|\s)|" + _S
 # The same files as sandbox deny rules, so commands an agent runs (and the tests they start) can't read them either.
 _WORDS = ["credential", "credentials", "secret", "secrets", "api-key", "api-keys", "api_key", "api_keys",
           "API-KEY", "API-KEYS", "API_KEY", "API_KEYS"]
-SECRET_GLOBS = (["//**/.env", "//**/.env.*", "//**/*.pem", "//**/id_rsa*", "//**/id_dsa*", "//**/.npmrc", "//**/.netrc",
+# ponytail: a glob has no "not", so real .env variants are listed; an odd name (.env.mine) slips past this
+# sandbox rule, but the Read hook above still blocks it. Denying .env.* also hid .env.example, and git status broke.
+SECRET_GLOBS = (["//**/.env", "//**/.env.local", "//**/.env.*.local", "//**/.env.dev*", "//**/.env.prod*",
+                 "//**/.env.test*", "//**/.env.stag*", "//**/.env.uat*", "//**/.env.qa*", "//**/.env.ci",
+                 "//**/.env.secret*", "//**/.env.vault", "//**/.env.keys",
+                 "//**/*key*.pem", "//**/*Key*.pem", "//**/*KEY*.pem", "//**/*priv*.pem", "//**/*Priv*.pem",
+                 "//**/*PRIV*.pem", "//**/*.key", "//**/*.p12", "//**/*.pfx",
+                 "//**/id_rsa*", "//**/id_dsa*", "//**/.npmrc", "//**/.netrc",
                  "//**/*secret/**", "//**/*secrets/**",
                  "~/.ssh/**", "~/.aws/**", "~/.config/gh/**", "~/.docker/config.json"]
                 + [f"//**/*{w}" for w in _WORDS]

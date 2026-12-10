@@ -86,3 +86,14 @@ def test_code_that_only_has_the_word_in_its_name_is_readable():
     for path in ("/repo/credentials.json", "/x/API-KEYS.txt", "/repo/.secrets", "/repo/secrets/a.py",
                  "/x/pranik-secrets/loose/notes.md", "/repo/secret.yaml"):
         assert _secret(path), path
+
+
+def test_env_templates_and_ca_bundles_are_readable_but_real_env_files_and_private_keys_are_not():
+    from fnmatch import fnmatch
+    from pipeline.hooks import guard
+    names = {".env": True, ".env.local": True, ".env.production": True, "server.key": True, "private-key.pem": True,
+             "tls_priv.pem": True, ".env" + ".example": False, ".env" + ".sample": False, "cacert.pem": False,
+             "certifi/cacert.pem": False, "keystore.p12": True}
+    for name, secret in names.items():
+        assert bool(guard.SECRET.search("/repo/" + name)) is secret, name
+        assert any(fnmatch("/repo/" + name, g[1:].replace("**/", "*")) for g in guard.SECRET_GLOBS) is secret, name
