@@ -27,9 +27,24 @@ DEFAULT_MODELS = {
 }
 # Stage -> the agent that makes it (dropping the maker drops the stage) and its checkers.
 # Hosts a stack's own test command needs (package downloads). Projects add more under sandbox.allowed_domains.
+JVM = ["repo.maven.apache.org", "repo1.maven.org", "services.gradle.org", "plugins.gradle.org"]
 STACK_DOMAINS = {"python": ["pypi.org", "files.pythonhosted.org"], "web": ["registry.npmjs.org"],
                  "android": ["services.gradle.org", "dl.google.com", "repo.maven.apache.org"],
-                 "infrastructure": ["registry.terraform.io", "releases.hashicorp.com"]}
+                 "infrastructure": ["registry.terraform.io", "releases.hashicorp.com"],
+                 "java": JVM, "kotlin": JVM, "go": ["proxy.golang.org", "sum.golang.org"],
+                 "rust": ["index.crates.io", "static.crates.io"], "ruby": ["rubygems.org"],
+                 "dotnet": ["api.nuget.org"]}
+FINISH = ("merge", "branch", "pr")
+# Maven and Gradle ignore the proxy the agents' sandbox uses to allow package hosts, so these stacks' packages
+# are fetched once by the pipeline before any agent runs.
+WARM_STACKS = {"java", "kotlin", "android"}
+
+
+def warm_command(repo: dict) -> str | None:
+    """The command that fills the item's package cache before the builder starts, or None."""
+    if "warm" in repo:
+        return repo["warm"] or None  # warm: "" turns it off
+    return repo["test"] if repo.get("stack") in WARM_STACKS else None
 STACKS_DIR = Path(__file__).resolve().parent.parent / "factory" / "stacks"
 
 STAGES = {
@@ -85,6 +100,9 @@ class Config:
     knowledge_store: str = "files"                     # files, postgres or gbrain (see pipeline/knowledge.py)
     knowledge_path: Path | None = None                 # files: the folder of pages
     status_url: str | None = None                      # team.database: one status database the team shares
+    stacks_dir: Path | None = None                     # the project's own builder guides, <dir>/<stack>/builder.md
+    docker: bool = False                               # sandbox.docker: the gate and agents may use Docker
+    finish: dict = field(default_factory=lambda: {"mode": "merge", "remote": "origin"})
 
     @property
     def knowledge_home(self) -> Path:
@@ -122,9 +140,6 @@ def load(path: str | Path) -> Config:
     if not repos:
         errors.append("repos: at least one repo is needed")
     for i, r in enumerate(repos):
-        if r.get("stack") and not (STACKS_DIR / str(r["stack"]) / "builder.md").exists():
-            known = ", ".join(sorted(p.name for p in STACKS_DIR.iterdir() if (p / "builder.md").exists()))
-            errors.append(f"repos.{r.get('name')}.stack: no builder for {r['stack']!r}; known: {known}")
         for key in ("name", "path", "stack", "test"):
             if not r.get(key):
                 errors.append(f"repos[{i}].{key}: missing")
@@ -201,7 +216,23 @@ def load(path: str | Path) -> Config:
             skill_changes[name] = {"add": list(change.get("add") or []), "remove": list(change.get("remove") or [])}
 
     domains = [d for r in repos for d in STACK_DOMAINS.get(r.get("stack"), [])]
-    domains += [d for d in (raw.get("sandbox") or {}).get("allowed_domains", []) if d not in domains]
+    sb = raw.get("sandbox") or {}
+    domains += [d for d in sb.get("allowed_domains", []) if d not in domains]
+    docker = bool(sb.get("docker", False))
+    if docker:
+        warnings.append("sandbox.docker is on: code the agents write can use Docker, and through it this whole "
+                        "machine. Use it only where that is acceptable.")
+    stacks_dir = path.parent.resolve() / raw.get("stacks", "factory-stacks")
+    for r in repos:
+        s = r.get("stack")
+        if s and not ((stacks_dir / str(s) / "builder.md").exists() or (STACKS_DIR / str(s) / "builder.md").exists()):
+            warnings.append(f"repo {r.get('name')}: no builder guide for stack {s!r}, so the general builder is used. "
+                            f"Add {stacks_dir.name}/{s}/builder.md to teach it your stack." +
+                            ("" if s in STACK_DOMAINS else " Package hosts it needs go under sandbox.allowed_domains."))
+    fin = raw.get("finish") or {}
+    finish = {"mode": fin.get("mode", "merge"), "remote": fin.get("remote", "origin"), "account": fin.get("account")}
+    if finish["mode"] not in FINISH:
+        errors.append(f"finish.mode: {finish['mode']} is not one of {', '.join(FINISH)}")
 
     front_door = raw.get("front_door") or {}
     if front_door.get("board") == "github":
@@ -218,7 +249,7 @@ def load(path: str | Path) -> Config:
                   int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door,
                   skill_changes, skills_dir, domains, warnings, qa,
                   (raw.get("qa") or {}).get("browser", "@playwright/mcp@0.0.86"), knowledge_store, knowledge_path,
-                  (raw.get("team") or {}).get("database"))
+                  (raw.get("team") or {}).get("database"), stacks_dir, docker, finish)
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:

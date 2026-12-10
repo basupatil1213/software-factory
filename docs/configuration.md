@@ -45,10 +45,15 @@ At least one. Each repo:
 | Key | Required | Meaning |
 |---|---|---|
 | `name` | yes | Short name; the Tech Lead's plan uses it |
-| `path` | yes | The git checkout. Merges land here, so keep it on its base branch with no uncommitted changes |
-| `stack` | yes | Picks the builder: `python`, `web`, `ios`, `android`, `infrastructure`, `ai-evals` |
+| `path` | yes | The git checkout. With `finish: merge`, merges land here, so keep it on its base branch with no uncommitted changes |
+| `stack` | yes | Any name. `python`, `web`, `ios`, `android`, `infrastructure` and `ai-evals` have their own builder guides; any other stack (`java`, `go`, `rust`, ...) gets the general builder, which learns the stack from the repo |
 | `test` | yes | The command that must pass. It runs in the OS sandbox with no network |
 | `run` | for app QA | Starts the app, for QA on the running app |
+| `warm` | no | Fills the item's package cache before any agent runs, with network, on your unchanged code. Default: the test command for `java`, `kotlin` and `android`, none for other stacks. `warm: ""` turns it off |
+
+**Your own stack guide.** Put `factory-stacks/<stack>/builder.md` next to factory.yaml to teach the builder your stack: your framework, your test layout, your rules. It is used before the factory's own. Copy one from the factory's `factory/stacks/` to start. Set `stacks: <folder>` to use another folder.
+
+**Package caches** (Maven, Gradle, Go, Cargo, npm, uv) live in the item's cache, not your home folder: the sandbox can't write there. Most tools download into it through the agents' narrow network. Maven and Gradle ignore that network's proxy, so for `java`, `kotlin` and `android` the pipeline runs `warm` first, before any agent has touched the code. The test gate then runs offline from the cache. A builder that adds a new JVM dependency can't download it: add it yourself, or say so in the request.
 
 One item can change several repos. The Tech Lead lists them in build order with the contract between them. Each builds in its own worktree, only repos with findings are rebuilt, app QA runs them together, and they merge together or not at all.
 
@@ -178,7 +183,37 @@ sandbox:
   allowed_domains: [registry.example.com]
 ```
 
-Hosts agents' commands may reach, on top of each stack's package hosts (PyPI for python, npm for web, Gradle and Maven for android, Terraform for infrastructure). The test gate itself has no network.
+Hosts agents' commands may reach, on top of each stack's package hosts (PyPI for python; npm for web; Maven Central and Gradle for java, kotlin and android; the Go proxy for go; crates.io for rust; RubyGems for ruby; NuGet for dotnet; Terraform for infrastructure). The test gate itself has no network.
+
+```yaml
+sandbox:
+  docker: true
+```
+
+For tests that start containers (Testcontainers, docker compose). The test gate, apps for QA and agents' commands may then use the Docker daemon; it is off by default, and the gate can't reach Docker at all without it.
+
+**Read this before you turn it on.** Anything that can use Docker can start a container that mounts your whole disk, so code an agent writes can reach everything on the machine. Turn it on only on a machine or VM that holds nothing you can't afford to expose. Your `~/.docker` folder stays hidden, so registry logins don't reach the code: pull private images before a run. On Linux the gate keeps the host network when Docker is on, because containers publish their ports on the host.
+
+## finish
+
+```yaml
+finish:
+  mode: pr          # merge (default), branch or pr
+  remote: origin
+  account: my-gh-login
+```
+
+How a finished item ends:
+
+| Mode | What happens |
+|---|---|
+| `merge` | Merges into your checkout. It never pushes |
+| `branch` | Pushes the item's branch, `factory/<item>`, to `remote`. Your checkout is not touched |
+| `pr` | Pushes the branch and opens a draft pull request against the branch your checkout was on. Several repos get one each, and each names the others |
+
+`account` is optional: the gh login to open pull requests as, for when you have more than one. A failed push or pull request waits for you; answer after fixing access and it tries again.
+
+A security item is never pushed, whatever the mode: pushing would show anyone who can read the repo where the hole is. It ends with the fix on a local branch for you to release the way your security process says.
 
 ## skills
 

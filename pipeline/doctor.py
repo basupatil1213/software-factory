@@ -78,11 +78,27 @@ def project(r: Report, path: str) -> None:
         branch = _run("git", "-C", str(p), "rev-parse", "--abbrev-ref", "HEAD")
         dirty = _run("git", "-C", str(p), "status", "--porcelain", "--untracked-files=no")
         r.ok(f"repo {repo['name']}: on {branch.stdout.strip() if branch else '?'}")
-        if dirty and dirty.stdout.strip():
+        if dirty and dirty.stdout.strip() and cfg.finish["mode"] == "merge":
             r.warn(f"repo {repo['name']}: uncommitted changes; merges wait until the checkout is clean")
+        if cfg.finish["mode"] != "merge":
+            remote = _run("git", "-C", str(p), "remote", "get-url", cfg.finish["remote"])
+            if not (remote and remote.returncode == 0):
+                r.err(f"repo {repo['name']}: no remote {cfg.finish['remote']!r} to push to", "set finish.remote")
         for tool in STACK_TOOLS.get(repo["stack"], []) + [shlex.split(repo[k])[0] for k in ("test", "run") if repo.get(k)]:
             if not tool.startswith(".") and not shutil.which(tool):
                 r.err(f"repo {repo['name']}: {tool} not found (the {repo['stack']} stack or its commands need it)")
+
+    if cfg.finish["mode"] == "pr":
+        acc = cfg.finish.get("account")
+        if not shutil.which("gh"):
+            r.err("finish pr: gh not found", "install the GitHub CLI and run gh auth login")
+        elif (t := _run("gh", "auth", "token", *(["--user", acc] if acc else []))) is None or t.returncode:
+            r.err(f"finish pr: gh is not logged in{' as ' + acc if acc else ''}", "run gh auth login")
+    if cfg.docker:
+        if not sandbox.docker_socket():
+            r.err("sandbox.docker: no Docker daemon found", "start Docker")
+        else:
+            r.ok(f"sandbox.docker: the gate may use {sandbox.docker_socket()}")
 
     status.use(cfg.status_url)
     try:

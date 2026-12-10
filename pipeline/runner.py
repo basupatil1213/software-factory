@@ -35,11 +35,18 @@ WEB_TOOLS = ["WebFetch", "WebSearch"]
 ISOLATION_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
 
-def load_agent(name: str, agents_dir: Path = AGENTS_DIR, stack: str | None = None) -> tuple[dict, str, str]:
-    """Return (settings, instructions, version) from factory/agents/<name>.md,
-    or factory/stacks/<stack>/<name>.md when the stack has its own version."""
-    stacked = FACTORY_DIR / "stacks" / (stack or "") / f"{name}.md"
-    text = (stacked if stack and agents_dir == AGENTS_DIR and stacked.exists() else agents_dir / f"{name}.md").read_text()
+def load_agent(name: str, agents_dir: Path = AGENTS_DIR, stack: str | None = None,
+               project_stacks: Path | None = None) -> tuple[dict, str, str]:
+    """Return (settings, instructions, version) from the stack's own version of the agent, the project's
+    (<project_stacks>/<stack>/<name>.md) before the factory's (factory/stacks/<stack>/<name>.md),
+    else factory/agents/<name>.md: the general version, used for any stack without its own."""
+    found = agents_dir / f"{name}.md"
+    if stack and agents_dir == AGENTS_DIR:
+        for root in (project_stacks, FACTORY_DIR / "stacks"):
+            if root and (root / stack / f"{name}.md").exists():
+                found = root / stack / f"{name}.md"
+                break
+    text = found.read_text()
     _, front, body = text.split("---", 2)
     return yaml.safe_load(front) or {}, body.strip(), hashlib.sha256(text.encode()).hexdigest()[:12]
 
@@ -69,7 +76,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
                     stack: str | None = None, bash_extra: list[str] = (), browser: list[str] = (),
                     agents_dir: Path = AGENTS_DIR,
                     plugin_dir: Path = PLUGIN_DIR) -> dict:
-    spec, instructions, version = load_agent(agent, agents_dir, stack)
+    spec, instructions, version = load_agent(agent, agents_dir, stack, cfg.stacks_dir)
     work = cfg.root / "work" / item
     work.mkdir(parents=True, exist_ok=True)
     cwd = worktree or work
@@ -137,12 +144,14 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         # No add_dirs: the sandbox makes every added folder writable for commands. Read tools reach any path anyway.
         # Commands run in the OS sandbox: write only in cwd and temp, no secret files, only the allowed hosts.
         sandbox={"enabled": True, "allowUnsandboxedCommands": False,
-                 "network": {"allowedDomains": cfg.allowed_domains, "allowLocalBinding": True}},  # test servers
+                 "network": {"allowedDomains": cfg.allowed_domains, "allowLocalBinding": True,  # test servers
+                             **({"allowUnixSockets": [s]} if cfg.docker and (s := sandbox.docker_socket()) else {})}},
         settings=json.dumps({"permissions": {"deny": [f"Read({g})" for g in guard.SECRET_GLOBS],
                                              "allow": [f"Edit(/{cache}/**)"]}}),  # sandbox write access
         max_turns=spec.get("max_turns", 30), max_budget_usd=cfg.budget_for(agent),
-        setting_sources=[], strict_mcp_config=True, env=ISOLATION_ENV | {"GBRAIN_HOME": str(cfg.knowledge_home),
-                                                                "XDG_CACHE_HOME": str(cache)},
+        setting_sources=[], strict_mcp_config=True,
+        env=ISOLATION_ENV | sandbox.cache_env(cache) | {"GBRAIN_HOME": str(cfg.knowledge_home)} |
+            ({"DOCKER_HOST": f"unix://{s}"} if cfg.docker and (s := sandbox.docker_socket()) else {}),
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]},
     )
     started, calls, result, error = datetime.now(timezone.utc), [], None, None

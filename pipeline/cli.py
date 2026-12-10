@@ -151,7 +151,10 @@ def main() -> None:
     s = sub.add_parser("resume", help="carry on an interrupted item (the laptop slept or the process ended)")
     s.add_argument("config")
     s.add_argument("item")
-    s = sub.add_parser("answer", help="answer a waiting item; it carries on from where it stopped")
+    s = sub.add_parser("stop", help="end a waiting or interrupted item; nothing merges or pushes")
+    s.add_argument("config")
+    s.add_argument("item")
+    s = sub.add_parser("answer", help="answer a waiting item; it carries on from where it stopped (\"stop\" ends it)")
     s.add_argument("config")
     s.add_argument("item")
     s.add_argument("text")
@@ -180,6 +183,9 @@ def main() -> None:
     if a.cmd == "resume":
         status.mark_interrupted()
         asyncio.run(stages.Pipeline(cfg, board=make_board(cfg)).resume(a.item))
+        sys.exit(show(cfg))
+    if a.cmd == "stop":
+        stages.Pipeline(cfg, board=make_board(cfg)).stop(a.item)
         sys.exit(show(cfg))
     if a.cmd == "answer":
         asyncio.run(stages.Pipeline(cfg, board=make_board(cfg)).resume(a.item, a.text))

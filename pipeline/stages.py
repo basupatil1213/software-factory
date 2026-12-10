@@ -19,6 +19,7 @@ from pathlib import Path
 
 from pipeline import board as gh_board
 from pipeline import runner, sandbox, status
+from pipeline import config
 from pipeline.config import Config
 
 BUILDABLE = {"feature", "change"}  # bugs take their own path: _bug
@@ -179,8 +180,25 @@ class Pipeline:
         await self._run(item, self._feature(item, request))
         return item
 
+    def stop(self, item: str) -> None:
+        """End a waiting or interrupted item: nothing merges or pushes. Its branches stay for a look."""
+        row = status.item(item)
+        if row["state"] not in ("waiting", "interrupted"):
+            raise ValueError(f"{item} is {row['state']}: only a waiting or interrupted item can be stopped")
+        st = self._load(item)
+        for repo in st.get("repos") or []:
+            if b := (st.get("built") or {}).get(repo["name"]):
+                subprocess.run([*SAFE_GIT, "-C", str(self.cfg.root / repo["path"]), "worktree", "remove", "--force",
+                                b["worktree"]], capture_output=True)
+        status.update_item(item, stage="Failed", state="stopped", question="Stopped by you.")
+        self._stage(item, "Failed")
+        self._say(item, "**Stopped by you.** Nothing was merged or pushed.", "**Stopped by you.**")
+
     async def resume(self, item: str, answer: str = "") -> None:
-        """Carry on a waiting item with your answer, or an interrupted one, from where it stopped."""
+        """Carry on a waiting item with your answer, or an interrupted one, from where it stopped.
+        The answer "stop" ends it instead."""
+        if answer.strip().lower().rstrip(".!") == "stop":
+            return self.stop(item)
         row = status.item(item)
         if row["state"] not in ("waiting", "interrupted") or (row["state"] == "waiting" and not answer):
             raise ValueError(f"{item} is {row['state']}: only a waiting item (with an answer) or an interrupted one resumes")
@@ -212,7 +230,8 @@ class Pipeline:
         try:
             await work
             self._stage(item, "Done", state="done")
-            self._say(item, "Merged. Done.", "Merged. Done.")
+            done = self._load(item).get("finished", "Merged. Done.")
+            self._say(item, done, done)
         except Waiting as w:
             self._stage(item, "Waiting on you", state="waiting", question=str(w))
             self._say(item, f"**Waiting on you.** {w}",
@@ -385,7 +404,7 @@ class Pipeline:
             try:
                 cmd = shlex.split(repo["test"])
                 # Today's code, before any agent file is copied in: network is allowed so it can install packages.
-                before = sandbox.run(cmd, wt, cache, network=True)
+                before = sandbox.run(cmd, wt, cache, network=True, docker=self.cfg.docker)
                 (work / f"red-{name}{r}-before.log").write_text(before.stdout + before.stderr)
                 if before.returncode != 0:
                     raise Waiting(f"{name}'s tests already fail on {git(path, 'rev-parse', '--abbrev-ref', 'HEAD').strip()} "
@@ -393,7 +412,7 @@ class Pipeline:
                                   f"Output: work/{item}/red-{name}{r}-before.log")
                 if problem := _copy_tests(tests / name, wt):
                     return problem
-                after = sandbox.run(cmd, wt, cache)
+                after = sandbox.run(cmd, wt, cache, docker=self.cfg.docker)
                 (work / f"red-{name}{r}.log").write_text(after.stdout + after.stderr)
                 if after.returncode == 0:
                     return (f"{name}: the test command passes with your test in place, so it does not show the bug.\n"
@@ -520,6 +539,14 @@ class Pipeline:
                 # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
                 built[repo["name"]] = {"base": base, "branch": branch, "worktree": str(wt),
                                        "gitdir": (wt / ".git").read_text().split("gitdir:", 1)[1].strip()}
+                if warm := config.warm_command(repo):  # only your code is here yet, so it may use the network
+                    out = sandbox.run(shlex.split(warm), wt, sandbox.cache_dir(item), network=True, docker=cfg.docker)
+                    (work / f"warm-{repo['name']}.log").write_text(out.stdout + out.stderr)
+                    git(wt, "clean", "-fdxq")
+                    if out.returncode != 0:
+                        raise Waiting(f"Getting {repo['name']}'s packages failed: `{warm}` on {base}, before any change. "
+                                      f"Output: work/{item}/warm-{repo['name']}.log. Fix it, or set "
+                                      f"repos.{repo['name']}.warm to a command that only downloads, then answer.")
                 if seed and (Path(seed) / repo["name"]).is_dir():  # a bug's failing test goes in first
                     if problem := _copy_tests(Path(seed) / repo["name"], wt):
                         raise Failed(problem)
@@ -579,12 +606,12 @@ class Pipeline:
                         (f"\nFix these findings, nothing else (leave anything under Follow-ups):\n{findings}"
                          if findings else "Build the plan."),
                         "qa", r, worktree=wt, stack=repo["stack"], bash_extra=[test])
-        self._commit(path, wgit, f"{item}: {title} (round {rounds})")
+        self._commit(path, wgit, f"{item}: {title} (round {rounds})", _agent_files(work, wt))
         # QA before review, so the reviewer also reads QA's tests: a test can rig the gate.
         self._stage(item, "QA")
         qa = await self.step(item, "qa", f"{part}{req_docs}\nStage: {cfg.qa_stages[0]}\nTest command: {test}",
                              "code-reviewer", r, worktree=wt, bash_extra=[test])
-        self._commit(path, wgit, f"{item}: QA tests (round {rounds})")
+        self._commit(path, wgit, f"{item}: QA tests (round {rounds})", _agent_files(work, wt))
         if verdict(qa) != "pass":
             return qa, f"qa{r}.md"
         if seed and (changed := _changed_tests(Path(seed) / repo["name"], wt)):
@@ -604,7 +631,7 @@ class Pipeline:
         if "Follow-ups:" in review:  # design gaps and polish the reviewer chose not to block on
             later = review.split("Follow-ups:", 1)[1].strip()
             self._save(item, follow_ups=self._load(item).get("follow_ups", {}) | {repo["name"]: later})
-        gate = sandbox.run(shlex.split(test), wt, cache)
+        gate = sandbox.run(shlex.split(test), wt, cache, docker=self.cfg.docker)
         (work / f"gate{r}.log").write_text(gate.stdout + gate.stderr)
         if gate.returncode != 0:
             return f"Test command exit {gate.returncode}:\n{(gate.stdout + gate.stderr)[-3000:]}", f"gate{r}.log"
@@ -620,7 +647,8 @@ class Pipeline:
             try:
                 for rr in (x for x in cfg.repos if x["name"] in (stage.get("up") or [])):
                     cwd = wts.get(rr["name"]) or cfg.root / rr["path"]  # changed repos run from their worktrees
-                    procs.append(sandbox.start(shlex.split(rr["run"]), cwd, cache, work / f"app-{rr['name']}{r}.log"))
+                    procs.append(sandbox.start(shlex.split(rr["run"]), cwd, cache, work / f"app-{rr['name']}{r}.log",
+                                              docker=self.cfg.docker))
                 if down := [u for u in stage["apps"].values() if not _answers(u)]:
                     return f"The app did not start: {', '.join(down)} did not answer in 30 s. Logs: {work}/app-*{r}.log"
                 apps = "\n".join(f"- {k}: {u}" for k, u in stage["apps"].items())
@@ -642,21 +670,68 @@ class Pipeline:
 
     async def _finish(self, item: str) -> None:
         st = _slice(self._load(item), self.cfg.root / "work" / item / "worktree")
-        for repo in st["repos"]:  # every checkout must be ready before any merges, so a slice lands whole
-            b = st["built"][repo["name"]]
-            _ready(self.cfg.root / repo["path"], b["base"], b["branch"])
-        for repo in st["repos"]:
-            b, path = st["built"][repo["name"]], self.cfg.root / repo["path"]
-            self._merge(item, path, b["base"], b["branch"], st["title"])
-            git(path, "worktree", "remove", "--force", b["worktree"])
+        mode = self.cfg.finish["mode"]
+        later = "\n".join(f"{name}: {text}" for name, text in st.get("follow_ups", {}).items() if text)
+        if mode != "merge" and (st.get("security") or st.get("security_brief")):
+            mode = "local"  # pushing a fix tells anyone who can read the repo where the hole is
+        if mode == "merge":
+            for repo in st["repos"]:  # every checkout must be ready before any merges, so a slice lands whole
+                b = st["built"][repo["name"]]
+                _ready(self.cfg.root / repo["path"], b["base"], b["branch"])
+            for repo in st["repos"]:
+                b, path = st["built"][repo["name"]], self.cfg.root / repo["path"]
+                self._merge(item, path, b["base"], b["branch"], st["title"])
+            done, verb = "Merged. Done.", "Merged into"
+        elif mode == "local":
+            done, verb = ("Done. The fix is on local branch " + ", ".join(sorted({b["branch"] for b in st["built"].values()})) +
+                          ", not pushed: it is a security fix, so release it the way your security process says."), "Left on a local branch in"
+        else:
+            urls = self._publish(item, st, mode == "pr", later)
+            done = ("Draft pull requests: " + ", ".join(urls)) if urls else \
+                "Pushed branch " + ", ".join(sorted({b["branch"] for b in st["built"].values()})) + "."
+            verb = "Pushed from"
+        for repo in st["repos"]:  # the branch stays; only the worktree goes
+            git(self.cfg.root / repo["path"], "worktree", "remove", "--force", st["built"][repo["name"]]["worktree"])
         self.worktrees.pop(item, None)
-        status.handoff(item, "pipeline", "done", "merged", None)
-        if later := "\n".join(f"{name}: {text}" for name, text in st.get("follow_ups", {}).items() if text):
-            self._say(item, f"**Merged.** Follow-ups the reviewer did not block on:\n{later}")
+        self._save(item, finished=done)
+        status.handoff(item, "pipeline", "done", "merged" if mode == "merge" else mode, None)
+        if later:
+            self._say(item, f"**{done}** Follow-ups the reviewer did not block on:\n{later}")
         where = ", ".join(f"{r['name']} ({self.cfg.root / r['path']})" for r in st["repos"])
-        await self._record(item, "-merge", f"Merged into {where}: {st['title']}\n"
+        await self._record(item, "-merge", f"{verb} {where}: {st['title']}\n"
                            f"Changes: {', '.join(st.get('diffs', {}).values())}\n"
                            f"{'Follow-ups: ' + later if later else ''}\n{st['req_docs']}")
+
+    def _publish(self, item: str, st: dict, pr: bool, later: str) -> list[str]:
+        """finish branch or pr: push each repo's branch, then open draft pull requests. Your checkout is not touched.
+        A failure waits for you; answering runs it again, and what already happened is skipped."""
+        remote, done = self.cfg.finish["remote"], dict(st.get("published", {}))
+        for repo in st["repos"]:
+            b, path = st["built"][repo["name"]], self.cfg.root / repo["path"]
+            try:
+                git(path, "push", "-q", remote, f"{b['branch']}:{b['branch']}")
+            except subprocess.CalledProcessError as e:
+                raise Waiting(f"Pushing {b['branch']} from {path} to {remote} failed: {e.stderr.strip()[:300]} "
+                              "Fix access, then answer to try again.")
+        if not pr:
+            return []
+        env = os.environ | ({"GH_TOKEN": _gh_token(acc)} if (acc := self.cfg.finish.get("account")) else {})
+        parts = ", ".join(f"{r['name']} ({st['built'][r['name']]['branch']})" for r in st["repos"])
+        for repo in st["repos"]:
+            if repo["name"] in done:
+                continue
+            b, path = st["built"][repo["name"]], self.cfg.root / repo["path"]
+            body = (f"Built by the factory, item `{item}`.\n\n" + (f"One change across {parts}: merge them together.\n\n"
+                    if len(st["repos"]) > 1 else "") + (f"Follow-ups the reviewer did not block on:\n{later}\n" if later else ""))
+            out = subprocess.run(["gh", "pr", "create", "--draft", "--base", b["base"], "--head", b["branch"],
+                                  "--title", st["title"], "--body", body], cwd=path, env=env,
+                                 capture_output=True, text=True)
+            if out.returncode != 0:
+                raise Waiting(f"Opening the pull request for {repo['name']} failed: {out.stderr.strip()[:300]} "
+                              "Fix access, then answer to try again.")
+            done[repo["name"]] = out.stdout.strip().splitlines()[-1]
+            self._save(item, published=done)
+        return [done[r["name"]] for r in st["repos"]]
 
     async def _record(self, item: str, suffix: str, what: str) -> None:
         """App Knowledge's Record job. Best effort: the work it records stands even if this fails."""
@@ -679,9 +754,18 @@ class Pipeline:
                 raise Failed(f"merge of {branch} into {base} conflicted; your checkout is unchanged. {e.stderr.strip()}")
 
     @staticmethod
-    def _commit(path: Path, wgit: list[str], message: str) -> None:
-        git(path, *wgit, "add", "-A")
-        if git(path, *wgit, "status", "--porcelain"):
+    def _commit(path: Path, wgit: list[str], message: str, new: set[str] | None = None) -> None:
+        """Commit everything (new=None), or changes to tracked files plus only the new files in `new`:
+        what agents wrote themselves. Output of running the tests (target/, caches, reports) stays out."""
+        if new is None:
+            git(path, *wgit, "add", "-A")
+        else:
+            wt = Path(next(a.split("=", 1)[1] for a in wgit if a.startswith("--work-tree=")))  # paths are relative to it
+            git(wt, *wgit, "add", "-u")
+            untracked = git(wt, *wgit, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+            if keep := [f for f in untracked if f and f in new]:
+                git(wt, *wgit, "add", "--", *keep)
+        if git(path, *wgit, "diff", "--cached", "--name-only"):  # untracked leftovers alone are no change
             git(path, *wgit, "commit", "-q", "-m", message)
 
 
@@ -706,6 +790,30 @@ def _slice(st: dict, worktree: Path) -> dict:
                    "built": {st["repo"]["name"]: {"base": st["base"], "branch": st["branch"], "gitdir": st["gitdir"],
                                                   "worktree": str(worktree)}}}
     return st
+
+
+def _agent_files(work: Path, wt: Path) -> set[str]:
+    """Files under the worktree that agents created or edited with their own tools, from the audit log,
+    as paths relative to the worktree."""
+    out, root = set(), os.path.realpath(wt)
+    audit = work / "audit.jsonl"
+    for line in audit.read_text().splitlines() if audit.exists() else []:
+        e = json.loads(line)
+        if e.get("tool") not in ("Write", "Edit", "MultiEdit", "NotebookEdit") or e.get("denied"):
+            continue
+        if m := re.search(r'"(?:file_path|notebook_path)": ("(?:[^"\\]|\\.)*")', e.get("input", "")):
+            p = os.path.realpath(json.loads(m.group(1)))
+            if p.startswith(root + os.sep):
+                out.add(os.path.relpath(p, root))
+    return out
+
+
+def _gh_token(account: str) -> str:
+    """finish.account: open pull requests as this gh login, whichever one is active."""
+    out = subprocess.run(["gh", "auth", "token", "--user", account], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise Waiting(f"gh has no login for {account}: run gh auth login, then answer to try again.")
+    return out.stdout.strip()
 
 
 def _ready(path: Path, base: str, branch: str) -> None:

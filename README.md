@@ -36,7 +36,7 @@ It works for any project: you describe your repos and their test commands in one
 | Tech debt requests | Intake sorts them; the path is not built yet |
 | Release, release watching, Product Strategist, Factory Coach | Designed, not built |
 
-Stacks with a builder: `python`, `web`, `ios`, `android`, `infrastructure`, `ai-evals`.
+Any stack works: each repo names its own test command. `python`, `web`, `ios`, `android`, `infrastructure` and `ai-evals` come with builder guides; any other stack gets a general builder, and you can add your own guide in `factory-stacks/<stack>/builder.md`. Items can end in a local merge, a pushed branch or a draft pull request (`finish`), and tests that need Docker can have it (`sandbox.docker`).
 
 Systems: macOS and Linux. Windows inside WSL2.
 
@@ -117,7 +117,8 @@ Or comment `/answer ...` on its issue; the next `factory sync` picks it up.
 | `factory bootstrap <config>` | App Knowledge reads every repo and writes cited pages |
 | `factory submit [--security] <config> "<request>"` | Runs one request through the factory; `--security` keeps its details off the board |
 | `factory status <config>` | Lists items with stage, rounds, cost and open questions |
-| `factory answer <config> <item> "<text>"` | Answers a waiting item; it carries on |
+| `factory answer <config> <item> "<text>"` | Answers a waiting item; it carries on. The answer `stop` ends it |
+| `factory stop <config> <item>` | Ends a waiting or interrupted item; nothing merges or pushes |
 | `factory resume <config> <item>` | Carries on an interrupted item |
 | `factory sync <config>` | Runs new board issues, answers and interrupted items; run it on a schedule |
 | `factory ask [--team] <config> "<question>"` | Asks App Knowledge; `--team` adds what the team is working on |
@@ -130,7 +131,8 @@ Agents write and run code, so the factory treats that code as untrusted.
 
 - **OS sandbox.** Tests and apps the agents wrote run in sandbox-exec (macOS) or bubblewrap (Linux). They write only to the worktree, its cache and temp. The test gate has no network. Secret folders such as `~/.ssh` and `~/.aws` are hidden, and so are the factory's environment variables. On Linux, secret-named files inside a repo stay readable to those commands; agents' own tools still refuse them.
 - **Guards on every tool call.** No `rm -rf`, no force push, no dropping tables, no reading files that look like secrets, no shell tricks that hide a command.
-- **Agents never commit, push or merge.** The pipeline commits in the worktree and merges only into a clean checkout on its base branch. It never pushes.
+- **Agents never commit, push or merge.** The pipeline commits in the worktree. By default it merges only into a clean checkout on its base branch and never pushes; with `finish: branch` or `pr` it pushes the item's own branch and opens a draft pull request. A security fix is never pushed.
+- **No Docker unless you say so.** The test gate can't reach the Docker daemon unless `sandbox.docker` is on, because Docker can reach the whole machine.
 - **Narrow network.** Agents' commands reach only their stack's package hosts plus the hosts you list. The browser for QA opens only your app's own origins.
 - **Strict verdicts.** A stage moves on only on one exact `VERDICT:` line at the top of the agent's reply, so text quoted from code can't approve a stage.
 - **Your setup stays out.** Agents run with none of your Claude Code settings, plugins, connectors or memory.

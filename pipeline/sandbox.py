@@ -17,12 +17,33 @@ SECRET_READS = [r"/\.env(\.[^/]*)?$", r"\.pem$", r"/id_[rd]sa[^/]*$", r"/\.(npm|
 HOME_SECRETS = (".ssh", ".aws", ".config/gh", ".docker")
 
 
+def cache_env(cache: Path) -> dict:
+    """Package caches inside the item's cache, for any stack: home is not writable in the sandbox."""
+    return {"XDG_CACHE_HOME": str(cache), "GRADLE_USER_HOME": str(cache / "gradle"),
+            "MAVEN_OPTS": f"-Dmaven.repo.local={cache / 'm2'}", "GOMODCACHE": str(cache / "go-mod"),
+            "GOCACHE": str(cache / "go-build"), "CARGO_HOME": str(cache / "cargo"),
+            "npm_config_cache": str(cache / "npm")}
+
+
+def docker_socket() -> str | None:
+    """The Docker daemon's socket on this machine, or None when Docker isn't there."""
+    host = os.environ.get("DOCKER_HOST", "")
+    if not host and shutil.which("docker"):
+        try:
+            host = subprocess.run(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                                  capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            host = ""
+    path = host.removeprefix("unix://") if host.startswith("unix://") else "/var/run/docker.sock"
+    return os.path.realpath(path) if os.path.exists(path) else None
+
+
 def cache_dir(item: str) -> Path:
     """Per-item caches (uv, pip), shared by the item's agents and its gate; home isn't writable in the sandbox."""
     return Path(os.path.realpath(tempfile.gettempdir())) / "factory-cache" / item
 
 
-def _profile(writable: list[Path], network: bool = False) -> str:
+def _profile(writable: list[Path], network: bool = False, socket: str | None = None, hide: str | None = None) -> str:
     real = lambda p: os.path.realpath(p)
     home = Path.home()
     rules = ["(version 1)", "(allow default)"]
@@ -34,10 +55,17 @@ def _profile(writable: list[Path], network: bool = False) -> str:
              ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))']
     rules += [f'(deny file-read* (regex #"{r}"))' for r in SECRET_READS]
     rules += [f'(deny file-read* (subpath "{real(home / h)}"))' for h in HOME_SECRETS]
+    if hide:  # Docker can reach the whole machine; blocking reads alone does not stop a socket connect
+        rules += [f'(deny file-read* file-write* (literal "{hide}"))',
+                  f'(deny network-outbound (remote unix-socket (path-literal "{hide}")))']
+    if socket:  # the Docker socket only, even when it lives under the hidden ~/.docker
+        rules += [f'(allow file-read* file-write* (literal "{socket}"))',
+                  f'(allow network-outbound (remote unix-socket (path-literal "{socket}")))']
     return "\n".join(rules)
 
 
-def _bwrap(cmd: list[str], writable: list[Path], network: bool) -> list[str]:
+def _bwrap(cmd: list[str], writable: list[Path], network: bool, socket: str | None = None,
+          hide: str | None = None) -> list[str]:
     """Linux: bubblewrap. The whole system read-only, the given folders writable, home secrets hidden.
     Without network the command gets its own loopback only, so tests can still run local servers."""
     args = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent", "--new-session"]
@@ -48,7 +76,13 @@ def _bwrap(cmd: list[str], writable: list[Path], network: bool) -> list[str]:
             args += ["--tmpfs", str(Path.home() / h)]
     # ponytail: bubblewrap hides folders, not file patterns, so a secrets file inside the repo stays readable
     # here (agents' own tools still refuse it). The macOS profile blocks the patterns too.
-    if not network:
+    if socket:
+        args += ["--bind", socket, socket]
+    if hide:  # the read-only system bind still lets a socket connect; cover it
+        args += ["--ro-bind", "/dev/null", hide]
+    # ponytail: with Docker the gate keeps the host network: containers publish their ports on the host's
+    # localhost. Docker can reach the whole machine anyway, so a network wall would only look safe.
+    if not network and not socket:
         args.append("--unshare-net")
     return args + ["--", *cmd]
 
@@ -62,29 +96,36 @@ def available() -> str | None:
     return None
 
 
-def _sandboxed(cmd: list[str], cwd: Path, cache: Path, network: bool) -> tuple[list[str], dict]:
+def _sandboxed(cmd: list[str], cwd: Path, cache: Path, network: bool, docker: bool = False) -> tuple[list[str], dict]:
     kind = available()
     if not kind:
         raise RuntimeError("no OS sandbox: install bubblewrap on Linux; on Windows run the factory in WSL2")
     cache.mkdir(parents=True, exist_ok=True)
     env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
-    env |= {"XDG_CACHE_HOME": str(cache), "TMPDIR": tempfile.gettempdir()}
+    env |= cache_env(cache) | {"TMPDIR": tempfile.gettempdir()}
+    found = docker_socket()
+    socket, hide = (found, None) if docker else (None, found)
+    if docker and not socket:
+        raise RuntimeError("sandbox.docker is on, but no Docker daemon was found: start Docker")
+    if socket:  # your ~/.docker stays hidden (registry logins): pull private images before a run
+        env |= {"DOCKER_HOST": f"unix://{socket}", "DOCKER_CONFIG": str(cache / "docker")}
     writable = [cwd, cache, Path(tempfile.gettempdir()), Path("/private/tmp" if kind == "sandbox-exec" else "/tmp")]
     if kind == "bwrap":
-        return _bwrap(cmd, writable, network), env
+        return _bwrap(cmd, writable, network, socket, hide), env
     # ponytail: on macOS, apps for QA get the gate's localhost-only network; that is enough to serve the browser.
-    return ["sandbox-exec", "-p", _profile(writable, network), *cmd], env
+    return ["sandbox-exec", "-p", _profile(writable, network, socket, hide), *cmd], env
 
 
-def run(cmd: list[str], cwd: Path, cache: Path, network: bool = False) -> subprocess.CompletedProcess:
-    """network=True only for code no agent wrote (your own tests on your own branch), to install packages."""
-    full, env = _sandboxed(cmd, cwd, cache, network=network)
+def run(cmd: list[str], cwd: Path, cache: Path, network: bool = False, docker: bool = False) -> subprocess.CompletedProcess:
+    """network=True only for code no agent wrote (your own tests on your own branch), to install packages.
+    docker=True opens the Docker socket (sandbox.docker)."""
+    full, env = _sandboxed(cmd, cwd, cache, network=network, docker=docker)
     return subprocess.run(full, cwd=cwd, capture_output=True, text=True, env=env)
 
 
-def start(cmd: list[str], cwd: Path, cache: Path, log: Path) -> subprocess.Popen:
+def start(cmd: list[str], cwd: Path, cache: Path, log: Path, docker: bool = False) -> subprocess.Popen:
     """Start an app for QA in the sandbox, its output to log. The caller stops it. On Linux it shares the
     host network, so the browser can reach it; its files are locked down as in the gate."""
     # Linux needs the host network so the browser reaches the app; on macOS localhost already does.
-    full, env = _sandboxed(cmd, cwd, cache, network=sys.platform != "darwin")
+    full, env = _sandboxed(cmd, cwd, cache, network=sys.platform != "darwin", docker=docker)
     return subprocess.Popen(full, cwd=cwd, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT)

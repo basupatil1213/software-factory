@@ -54,9 +54,26 @@ def test_model_for(tmp_path):
     assert cfg.model_for("builder", "swift-ios") == "claude-sonnet-5-5"
 
 
-def test_a_stack_without_a_builder_is_an_error(tmp_path):
+def test_any_stack_loads_and_one_without_a_guide_gets_the_general_builder(tmp_path):
     (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: cobol, test: 'true'}\n")
-    with pytest.raises(config.ConfigError, match="no builder for 'cobol'; known: .*web"):
+    cfg = config.load(tmp_path / "factory.yaml")
+    assert any("general builder" in w and "factory-stacks/cobol/builder.md" in w for w in cfg.warnings)
+
+
+def test_java_gets_maven_hosts_and_finish_and_docker_are_read(tmp_path):
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n  - {name: a, path: ., stack: java, test: 'true'}\n"
+        "sandbox: {docker: true}\nfinish: {mode: pr, account: someone}\n")
+    cfg = config.load(tmp_path / "factory.yaml")
+    assert "repo.maven.apache.org" in cfg.allowed_domains and cfg.docker
+    assert cfg.finish == {"mode": "pr", "remote": "origin", "account": "someone"}
+    assert any("whole machine" in w for w in cfg.warnings)
+
+
+def test_finish_mode_must_be_known(tmp_path):
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n  - {name: a, path: ., stack: java, test: 'true'}\nfinish: {mode: ship}\n")
+    with pytest.raises(config.ConfigError, match="finish.mode"):
         config.load(tmp_path / "factory.yaml")
 
 

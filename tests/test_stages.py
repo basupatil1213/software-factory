@@ -625,3 +625,34 @@ def test_app_qa_unreachable_passes_with_a_follow_up(tmp_path):
     item = asyncio.run(pipe.submit("x"))
     assert merged(repo) and item_row(item)[4] == 1
     assert any("can't be reached from the running app" in t for t in said)
+
+
+def test_answering_stop_ends_the_item_and_keeps_your_checkout(tmp_path):
+    cfg, repo = project(tmp_path)
+    item = asyncio.run(stages.Pipeline(cfg, scripted(review="VERDICT: changes\n1. no")).submit("x"))
+    assert item_row(item)[3] == "waiting"
+    asyncio.run(stages.Pipeline(cfg, scripted()).resume(item, "Stop."))
+    assert status.item(item)["state"] == "stopped" and not merged(repo)
+    assert not (cfg.root / "work" / item / "worktree").exists()
+    with pytest.raises(ValueError):
+        stages.Pipeline(cfg, scripted()).stop(item)
+
+
+def test_test_output_is_not_committed_only_what_agents_wrote(tmp_path):
+    cfg, repo = project(tmp_path)
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, worktree=None, **kw):
+        if agent == "builder":
+            (worktree / "new.py").write_text("z = 3\n")
+            (worktree / "stray.txt").write_text("not written through a tool\n")
+            with (cfg_.root / "work" / item / "audit.jsonl").open("a") as f:
+                f.write(json.dumps({"agent": "builder", "tool": "Write", "denied": None,
+                                    "input": json.dumps({"file_path": str(worktree / "new.py"), "content": "z"})}) + "\n")
+            subprocess.run(["sh", "-c", "mkdir -p target && echo x > target/A.class"], cwd=worktree)
+        return await base(cfg_, item, agent, prompt, worktree=worktree, **kw)
+
+    asyncio.run(stages.Pipeline(cfg, run).submit("x"))
+    files = subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True).stdout.split()
+    assert merged(repo) and "new.py" in files and "app.py" in files
+    assert "target/A.class" not in files and "stray.txt" not in files

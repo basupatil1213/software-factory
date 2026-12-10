@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Any stack:** a stack without its own guide gets the general builder, which learns the stack from the repo. Put your own guide in `factory-stacks/<stack>/builder.md`. Package caches (Maven, Gradle, Go, Cargo, npm) live in the item's cache, and java, kotlin, go, rust, ruby and dotnet get their package hosts.
+- **`warm`:** before any agent runs, the pipeline fills the item's package cache with your own unchanged code and network allowed. Default for java, kotlin and android, whose tools ignore the agents' proxy.
+- **`sandbox.docker`:** the test gate, apps for QA and agents' commands may use Docker, for Testcontainers and compose. Off by default.
+- **Fixed:** "or stop" in a question did nothing; an answer of "stop" was read as guidance and ran more rounds. Answering `stop`, or `factory stop <config> <item>`, now ends a waiting or interrupted item with nothing merged or pushed.
+- **Fixed:** a round committed everything in the worktree, so build output from running the tests (`target/`, reports, caches) landed in the change when the repo had no `.gitignore` for it. A round now commits changes to tracked files and only the new files agents wrote themselves.
+- **Fixed:** the test gate could connect to the Docker socket, and through it reach the whole machine. It is now blocked unless `sandbox.docker` is on.
+- **`finish`:** an item can end at a pushed branch or a draft pull request instead of a local merge. `finish.account` picks the gh login. A security fix is never pushed.
 - **Security path:** the Security Reviewer triages a reported hole first (confirmed, contain or none: severity, exposure, what the fix must guarantee, who must be told). The bug path then proves and fixes it, and the Security Reviewer checks the fix before it merges. `factory submit --security` opens a neutral issue; a security item posts only step names to the board and nothing to the team view.
 - **Bug path:** Intake sends bugs to the Bug Investigator, which finds the root cause and writes a failing test. The pipeline proves the test fails on today's code, then the fix builds with the test in place and unchangeable. Security bugs get the Security Reviewer first; fixes across repos get the Tech Lead; damaged data and design flaws wait on you.
 

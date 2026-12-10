@@ -162,7 +162,7 @@ def team(project: str, open_only: bool = True) -> list[dict]:
     """Everyone's items in this project, newest first, each with its last few handoff summaries."""
     with connect() as c:
         cur = c.execute(f"""SELECT id, owner, title, stage, state, question, type, created_at FROM factory.items
-                            WHERE project = %s {"AND state NOT IN ('done', 'failed')" if open_only else ""}
+                            WHERE project = %s {"AND state NOT IN ('done', 'failed', 'stopped')" if open_only else ""}
                             ORDER BY created_at DESC LIMIT 100""", (project,))
         rows = [dict(zip([d.name for d in cur.description], r)) for r in cur.fetchall()]
         for r in rows:
