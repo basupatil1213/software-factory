@@ -84,8 +84,8 @@ a{color:var(--ink)}
 .owner small{font-weight:400;color:var(--ink-64);font-size:13.5px}
 .segs{display:grid;grid-template-columns:repeat(9,1fr);gap:4px}
 .segs span{height:6px;border-radius:999px;background:var(--quiet)}
-.segs .past{background:#C9D3B4}.segs .now{background:var(--accent)}
-.waiting .segs .now{background:#F59E4B}.done .segs span{background:#9FD7B6}.failed .segs .now,.stopped .segs .now{background:var(--danger)}
+.segs .past{background:#C9D3B4}.segs .cur{background:var(--accent)}
+.waiting .segs .cur{background:#F59E4B}.done .segs span{background:#9FD7B6}.failed .segs .cur,.stopped .segs .cur{background:var(--danger)}
 
 /* faces */
 .tile{position:relative;width:62px;height:62px;border-radius:19px;display:grid;place-items:center;box-shadow:var(--shadow-tile);flex:none;transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}
@@ -248,6 +248,8 @@ textarea{width:100%;min-height:96px;font:inherit;font-size:15px;padding:12px 14p
 
 <script type="module">
 const TOKEN = "__TOKEN__";
+// On a Claude plan the dollar figures are only what the API would charge: the page leaves them out.
+const SHOW_COST = __COST__;
 const STAGES = ["Intake", "Requirement", "Design", "Trust", "Plan", "Build", "QA", "Review", "Ship"];
 // Every agent gets a name, a title, a face and a line for what they are doing.
 const TEAM = {
@@ -284,6 +286,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const links = s => esc(s).replace(/https:\/\/[^\s,)]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
 const money = n => "$" + (n || 0).toFixed(2);
+const costPart = n => SHOW_COST ? `<span>· ${money(n)}</span>` : "";
 const ago = t => { const s = Math.max(0, (now - new Date(t)) / 1000);
   return s < 60 ? "a moment" : s < 3600 ? Math.round(s / 60) + " min" : s < 86400 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d"; };
 const count = n => n <= 10 ? WORDS[n] : String(n);
@@ -381,7 +384,7 @@ const modelTag = m => m ? `<span class="model" title="Model: ${esc(m)}"><svg vie
 
 function segs(i) {
   const at = stageOf(i);
-  return `<div class="segs" aria-hidden="true">${STAGES.map((_, k) => `<span class="${i.state === "done" ? "" : k < at ? "past" : k === at ? "now" : ""}"></span>`).join("")}</div>`;
+  return `<div class="segs" aria-hidden="true">${STAGES.map((_, k) => `<span class="${i.state === "done" ? "" : k < at ? "past" : k === at ? "cur" : ""}"></span>`).join("")}</div>`;
 }
 const stepText = i => i.state === "done" ? "Every step done" : `Step ${stageOf(i) + 1} of 9 · ${STAGES[stageOf(i)]}`;
 const chips = i => { const [kind, tint] = KIND[i.type] || [i.type, "--soft"];
@@ -398,7 +401,7 @@ function row(i) {
   return `<button class="task ${esc(i.state)}" data-id="${esc(i.id)}" aria-current="${i.id === sel}">
     <div class="row">${chips(i)}<span class="when">${ago(i.state === "done" ? i.last_at || i.created_at : i.created_at)} ago</span></div>
     <h3>${esc(i.title)}</h3>${doing}
-    <div class="foot">${ownerTag(i)}<span>· ${money(i.cost)}</span>${segs(i)}</div></button>`;
+    <div class="foot">${ownerTag(i)}${costPart(i.cost)}${segs(i)}</div></button>`;
 }
 
 function render() {
@@ -412,6 +415,7 @@ function render() {
     {need: "Nothing is waiting on you.", run: "Nothing is being worked on.", done: "Nothing has finished yet.", all: "No requests yet. Send one with factory submit."}[filter]}</p>`;
   people();
   $("spend").textContent = money(agentData ? agentData.spend : 0) + " today";
+  $("spend").hidden = !SHOW_COST;
   if (sel) detail(); else home();
 }
 
@@ -434,7 +438,7 @@ function home() {
       <h1>From a sentence to a pull request, one teammate at a time.</h1><p class="sub" id="status"></p>
       <div class="ring" id="ring"></div>
       <p class="legend"><span><i style="background:var(--accent)"></i>Working now</span><span><i style="background:var(--t-sleep)"></i>Worked today</span><span><i style="background:var(--soft)"></i>Resting</span><span>Tap a face to see their work</span></p></div>`;
-  $("status").textContent = status + ` ${count(today.size)} ${today.size === 1 ? "agent" : "agents"} worked today and spent ${money(spend)}.`;
+  $("status").textContent = status + ` ${count(today.size)} ${today.size === 1 ? "agent" : "agents"} worked today${SHOW_COST ? " and spent " + money(spend) : ""}.`;
   $("ring").innerHTML = `<div class="orbit"></div><div class="core"><div><div class="n">${n}</div>
       <p>${n === 1 ? "agent at work" : "agents at work"} right now</p>
       ${n ? `<div class="busy">${Object.keys(busy).map(a => face(a, "xs")).join("")}</div>` : ""}</div></div>` +
@@ -495,7 +499,7 @@ async function detail() {
   }
   const prs = (i.finished || "").match(/https:\/\/[^\s,]+/g) || [];
   $("d-links").innerHTML = prs.map(u => `<a class="btn dark" href="${esc(u.replace(/[.]$/, ""))}" target="_blank" rel="noopener">Open the pull request</a>`).join("");
-  $("d-head").innerHTML = `<div style="display:grid;gap:12px"><div class="dbar">${chips(i)}${ownerTag(i)}<span class="meta">· ${money(i.cost)} · round ${i.rounds} · started ${ago(i.created_at)} ago</span></div>
+  $("d-head").innerHTML = `<div style="display:grid;gap:12px"><div class="dbar">${chips(i)}${ownerTag(i)}<span class="meta">${SHOW_COST ? "· " + money(i.cost) + " " : ""}· round ${i.rounds} · started ${ago(i.created_at)} ago</span></div>
     <h2>${esc(i.title)}</h2><div class="${esc(i.state)}" style="display:grid;gap:6px">${segs(i)}<span class="meta">${stepText(i)}</span></div>${nowBox(i)}</div>`;
   const ta = $("answer");
   if (!(ta && (document.activeElement === ta || ta.value)))
@@ -510,7 +514,7 @@ async function detail() {
   const steps = t.steps.filter(s => s.agent !== "pipeline");
   itemModels = Object.fromEntries(t.runs.filter(r => r.model).map(r => [r.agent, r.model]));
   if (i.step && i.step_model) itemModels[agentOf(i)] ||= i.step_model;
-  $("d-tabs").innerHTML = [["overview", "Overview"], ["live", i.step ? "Working live" : "How they worked"], ["docs", "Documents", t.docs.length], ["cost", "Time and cost"]]
+  $("d-tabs").innerHTML = [["overview", "Overview"], ["live", i.step ? "Working live" : "How they worked"], ["docs", "Documents", t.docs.length], ["cost", SHOW_COST ? "Time and cost" : "Time"]]
     .map(([k, label, n]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${label}${n ? `<b>${n}</b>` : ""}</button>`).join("");
   const per = {};
   for (const r of t.runs) { const x = per[r.agent] ||= {cost: 0, seconds: 0, runs: 0, models: new Set()}; x.cost += r.cost || 0; x.seconds += r.seconds; x.runs++;
@@ -530,7 +534,7 @@ async function detail() {
       : `<p class="full">The live work stays on ${esc(personName(i))}'s machine. Each agent's note is under Overview.</p>`,
     docs: `<section><div class="docs">${t.docs.map(d => `<button data-doc="${esc(d)}" class="${d === docOpen ? "on" : ""}">${esc(d.replace(/\.(md|log|txt|json)$/, "").replace(/-r(\d+)$/, ", round $1").replace(/-/g, " "))}</button>`).join("") || `<span class="hint">None yet.</span>`}</div><div id="doc"></div></section>`,
     cost: `<section><div class="costs">${Object.entries(per).map(([a, x]) =>
-      `<div><span>${face(a, "xs")}<b>${esc(who(a).name)}</b><span>· ${esc(who(a).role)}</span>${[...x.models].map(modelTag).join("")}</span><span>${x.runs} ${x.runs === 1 ? "run" : "runs"} · ${Math.max(1, Math.round(x.seconds / 60))} min · <b>${money(x.cost)}</b></span></div>`).join("") || `<p class="hint">No runs yet.</p>`}</div></section>`,
+      `<div><span>${face(a, "xs")}<b>${esc(who(a).name)}</b><span>· ${esc(who(a).role)}</span>${[...x.models].map(modelTag).join("")}</span><span>${x.runs} ${x.runs === 1 ? "run" : "runs"} · ${Math.max(1, Math.round(x.seconds / 60))} min${SHOW_COST ? ` · <b>${money(x.cost)}</b>` : ""}</span></div>`).join("") || `<p class="hint">No runs yet.</p>`}</div></section>`,
   }[tab];
   if (tab === "docs" && docOpen) showDoc(docOpen, false);
   if (tab === "overview" && readOpen) read(readOpen, false, true);

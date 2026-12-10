@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from pipeline import runner, stages, status
+from pipeline import config, runner, stages, status
 
 DOCS = {".md", ".log", ".txt", ".json"}
 
@@ -156,7 +156,8 @@ def handler(cfg, config_path: str, token: str, port: int):
             parts = [p for p in u.path.split("/") if p]
             if not parts:
                 page = (Path(__file__).parent / "dashboard.html").read_text()
-                return self._send(200, page.replace("__TOKEN__", token).replace("__PROJECT__", html.escape(cfg.project)),
+                return self._send(200, page.replace("__TOKEN__", token).replace("__PROJECT__", html.escape(cfg.project))
+                                         .replace("__COST__", "true" if config.pays_per_token() else "false"),
                                   "text/html")
             if parts == ["api", "agents"]:
                 return self._json(agents(cfg))

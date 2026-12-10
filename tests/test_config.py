@@ -113,3 +113,13 @@ def test_an_agents_turn_limit_can_be_raised(tmp_path):
                                            "agents:\n  builder: { max_turns: lots }\n")
     with pytest.raises(config.ConfigError, match="max_turns"):
         config.load(tmp_path / "factory.yaml")
+
+
+def test_budgets_apply_only_when_paying_per_token(tmp_path, monkeypatch):
+    (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\n")
+    cfg = config.load(tmp_path / "factory.yaml")
+    for k in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"):
+        monkeypatch.delenv(k, raising=False)
+    assert cfg.budget_for("builder") is None
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    assert cfg.budget_for("builder") == 5

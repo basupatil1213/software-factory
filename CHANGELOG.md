@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Claude plans:** with a plan sign-in instead of an API key, budgets no longer stop agents and the dashboard hides dollar figures, which are only API-equivalent estimates there.
+- **Dashboard:** the current step in the progress bar was drawn as a large blob, because it shared a class name with the "working now" box.
+- **Interrupted too early:** a new item was written as running before its process was recorded, so a dashboard polling in that moment marked it interrupted. Items now record their process and machine when created.
 - **`agents.<name>.max_turns`:** raise an agent's step limit for a large codebase; before, the limit was fixed in the agent's file and a big diagnosis ran out.
 - **Fixes from a seven-repo setup:** `factory init` no longer crashes on the knowledge store; `factory doctor` finds test scripts inside the repo (`scripts/test.sh`) instead of calling them missing; the sandbox keeps `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT` and `DEVELOPER_DIR`, so Maven, Gradle and Xcode use the toolchain you chose; one database connection is reused, so a team database over a VPN answers in about a second, not six.
 - **`.env` next to `factory.yaml`:** each person's own settings (the team database URL, their gh login) without touching the shell profile. The shell still wins; `factory doctor` stops you if the file is committed and no longer prints the database password.

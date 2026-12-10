@@ -473,6 +473,12 @@ def test_a_cut_off_agent_interrupts_and_resume_carries_on(tmp_path):
     assert status.item(item)["state"] == "done" and merged(repo)
 
 
+def test_a_new_item_is_not_interrupted_before_its_run_starts(tmp_path):
+    project(tmp_path)
+    status.create_item("new-1", "feature", "x", "Intake", None)  # the pipeline has not set its pid yet
+    assert "new-1" not in status.mark_interrupted()
+
+
 def test_an_item_whose_process_died_is_marked_interrupted(tmp_path):
     cfg, _ = project(tmp_path)
     status.create_item("dead-1", "feature", "x", "Build", None)

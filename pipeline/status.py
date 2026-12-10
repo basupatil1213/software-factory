@@ -79,9 +79,11 @@ def create_item(item_id: str, type_: str, title: str, stage: str, issue: int | N
                 owner: str | None = None, project: str | None = None) -> bool:
     """False if another item already has this issue (two syncs at once)."""
     with connect() as c:
-        return c.execute("INSERT INTO factory.items (id, type, title, stage, issue, owner, project) "
-                         "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                         (item_id, type_, title, stage, issue, owner, project)).rowcount == 1
+        # The process and machine from the first moment: a row that is running with no pid looks dead.
+        return c.execute("INSERT INTO factory.items (id, type, title, stage, issue, owner, project, pid, host) "
+                         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                         (item_id, type_, title, stage, issue, owner, project, os.getpid(),
+                          socket.gethostname())).rowcount == 1
 
 
 @contextmanager

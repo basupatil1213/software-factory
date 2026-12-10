@@ -105,7 +105,7 @@ budgets:
   per_run: { default: 3, builder: 5, solution-architect: 4 }
 ```
 
-The most one agent run may spend, in US dollars. A run that reaches it stops, and the item fails. Defaults: 3, and 5 for the Builder. `factory status` shows each item's total.
+The most one agent run may spend, in US dollars. A run that reaches it stops, and the item fails. Defaults: 3, and 5 for the Builder. Budgets apply only when agents pay per token (`ANTHROPIC_API_KEY`, Bedrock or Vertex). On a Claude plan sign-in the dollar figures are only what the API would charge, so there is no budget, and the dashboard leaves the dollars out. `factory status` shows each item's total.
 
 ## qa
 

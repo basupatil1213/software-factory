@@ -114,7 +114,10 @@ class Config:
         """GBRAIN_HOME for this project's App Knowledge brain (kept out of git)."""
         return self.root / ".factory"
 
-    def budget_for(self, agent: str) -> float:
+    def budget_for(self, agent: str) -> float | None:
+        """None on a Claude plan: the dollars are only what the API would charge, so there is nothing to cap."""
+        if not pays_per_token():
+            return None
         return float(self.per_run_budget.get(agent, self.per_run_budget["default"]))
 
     def model_for(self, agent: str, stack: str | None = None) -> str:
@@ -134,6 +137,12 @@ def _agent(name: str, raw) -> Agent:
         return Agent(on=bool(on), instead=raw.get("instead", "skip"),
                      risk_accepted=bool(raw.get("risk_accepted", False)), max_turns=turns)
     raise ConfigError(f"agents.{name}: expected on, off or a mapping, got {raw!r}")
+
+
+def pays_per_token() -> bool:
+    """True when agents bill per token (an API key, Bedrock or Vertex); false on a Claude plan sign-in."""
+    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_USE_BEDROCK")
+                or os.environ.get("CLAUDE_CODE_USE_VERTEX"))
 
 
 def load_env(path: Path) -> None:
