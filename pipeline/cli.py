@@ -4,7 +4,7 @@ import sys
 from datetime import datetime
 
 from pipeline import board as gh_board
-from pipeline import config, runner, stages, status
+from pipeline import config, knowledge, runner, stages, status
 
 
 def make_board(cfg):
@@ -94,7 +94,12 @@ def init(cfg) -> int:
         print(f"ok   project skills folder: {cfg.skills_dir}")
     status.init()
     print("ok   status tables ready")
-    print(f"ok   App Knowledge {status.init_knowledge(cfg.knowledge_url, cfg.knowledge_home)}: {cfg.knowledge_url}")
+    if store := knowledge.open_store(cfg):
+        where = cfg.knowledge_path if cfg.knowledge_store == "files" else cfg.knowledge_url
+        print(f"ok   App Knowledge ({cfg.knowledge_store}) {store.init()}: {where}")
+    else:
+        print(f"ok   App Knowledge (gbrain) {status.init_knowledge(cfg.knowledge_url, cfg.knowledge_home)}: "
+              f"{cfg.knowledge_url}")
     return 0
 
 

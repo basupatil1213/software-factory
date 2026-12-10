@@ -508,3 +508,83 @@ def test_resume_reruns_only_the_step_that_was_cut_off(tmp_path):
     assert status.item(item)["state"] == "done" and merged(repo)
     assert calls == ["code-reviewer", "app-knowledge"]  # every finished step was reused
     assert first[-1] == "code-reviewer" and status.item(item)["rounds"] == 1
+
+
+# Slices: one item that changes more than one repo.
+def two_repos(tmp_path):
+    cfg, api = project(tmp_path)
+    web = tmp_path / "web"
+    web.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+        subprocess.run(["git", "-C", str(web), *args], check=True)
+    (web / "app.py").write_text("w = 1\n")
+    subprocess.run(["git", "-C", str(web), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(web), "commit", "-qm", "init"], check=True)
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n  - {name: api, path: ./api, stack: python, test: 'true'}\n"
+        "  - {name: web, path: ./web, stack: web, test: 'true'}\n")
+    return config.load(tmp_path / "factory.yaml"), api, web
+
+
+def test_a_slice_builds_each_repo_and_merges_both(tmp_path):
+    cfg, api, web = two_repos(tmp_path)
+    built = []
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "tech-lead":
+            return {"status": "ok", "text": "REPOS: api, web\n# Plan"}
+        if agent == "builder":
+            built.append((kw["stack"], kw["worktree"].name))
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("show done todos in the web app"))
+    assert merged(api) and merged(web) and status.item(item)["state"] == "done"
+    assert built == [("python", "worktree-api"), ("web", "worktree-web")]
+
+
+def test_only_the_repo_with_findings_is_rebuilt(tmp_path):
+    cfg, api, web = two_repos(tmp_path)
+    built, reviews = [], {"web": iter(["VERDICT: changes\n1. label the button", "VERDICT: approve"])}
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "tech-lead":
+            return {"status": "ok", "text": "REPOS: api, web\n# Plan"}
+        if agent == "builder":
+            built.append(kw["worktree"].name)
+        if agent == "code-reviewer" and kw["worktree"].name == "worktree-web":
+            return {"status": "ok", "text": next(reviews["web"])}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("x"))
+    assert merged(api) and merged(web) and status.item(item)["rounds"] == 2
+    assert built == ["worktree-api", "worktree-web", "worktree-web"]
+
+
+def test_a_slice_merges_nothing_if_one_checkout_moved(tmp_path):
+    cfg, api, web = two_repos(tmp_path)
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "tech-lead":
+            return {"status": "ok", "text": "REPOS: api, web\n# Plan"}
+        if agent == "code-reviewer":
+            (web / "app.py").write_text("w = 2\n")  # you are editing the web checkout
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("x"))
+    assert status.item(item)["state"] == "waiting" and not merged(api) and not merged(web)
+
+
+def test_a_plan_naming_an_unknown_repo_waits(tmp_path):
+    cfg, api, web = two_repos(tmp_path)
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "tech-lead":
+            return {"status": "ok", "text": "REPOS: api, mobile\n# Plan"}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    item = asyncio.run(stages.Pipeline(cfg, run).submit("x"))
+    assert status.item(item)["state"] == "waiting" and "mobile" in status.item(item)["question"]

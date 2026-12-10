@@ -119,7 +119,7 @@ class Pipeline:
         if kind == "merge":
             return self._finish(item)
         if kind == "build":
-            return self._build(item, st["title"], st["repo"], st["req_docs"], guidance=note)
+            return self._build(item, st["title"], _slice(st, self.cfg.root / "work" / item / "worktree")["repos"], st["req_docs"], guidance=note)
         if kind == "solution":  # approved tracks are kept; the rest runs again with the answer
             return self._design_plan_build(item, st["title"], f"{st['docs']}\n\n{note}".strip())
         return self._feature(item, f"{st.get('request') or status.item(item)['title']}\n\n{note}".strip())
@@ -194,8 +194,7 @@ class Pipeline:
             status.update_item(item, stage="Failed", state="failed", question=reason[:500])
             self._stage(item, "Failed")
             self._say(item, f"**Failed.** {reason}")
-            if item in self.worktrees:  # keep the branch for a look; drop the checkout
-                repo, wt = self.worktrees.pop(item)
+            for repo, wt in self.worktrees.pop(item, []):  # keep the branches for a look; drop the checkouts
                 subprocess.run([*SAFE_GIT, "-C", str(repo), "worktree", "remove", "--force", str(wt)], capture_output=True)
 
     async def _feature(self, item: str, request: str) -> None:
@@ -268,11 +267,14 @@ class Pipeline:
         self._stage(item, "Plan")
         repos = "\n".join(f"- {r['name']} ({r['stack']}) at {self.cfg.root / r['path']}" for r in self.cfg.repos)
         plan = await self.step(item, "tech-lead", f"{docs}\n\nRepos:\n{repos}", "builder")
-        name = field(plan, "REPO") if len(self.cfg.repos) > 1 else self.cfg.repos[0]["name"]
-        repo = next((r for r in self.cfg.repos if r["name"] == name), None)
-        if not repo:
-            raise Waiting(f"Plan names repo {name!r}, which is not in the config.")
-        await self._build(item, title, repo, docs)
+        if len(self.cfg.repos) == 1:
+            names = [self.cfg.repos[0]["name"]]
+        else:
+            names = [n.strip() for n in (field(plan, "REPOS") or field(plan, "REPO") or "").split(",") if n.strip()]
+        known = {r["name"]: r for r in self.cfg.repos}
+        if not names or (bad := [n for n in names if n not in known]):
+            raise Waiting(f"Plan names repos {names or 'none'}; the config has {', '.join(known)}.")
+        await self._build(item, title, [known[n] for n in names], docs)
 
     async def _solution_and_design(self, item: str, docs: str) -> str:
         """Solution and design tracks in parallel, then the trust gate. Returns docs plus the approved designs."""
@@ -339,23 +341,28 @@ class Pipeline:
     def _on(self, agent: str) -> bool:
         return self.cfg.agents[agent].on
 
-    async def _build(self, item: str, title: str, repo: dict, req_docs: str, guidance: str = "") -> None:
+    async def _build(self, item: str, title: str, repos: list[dict], req_docs: str, guidance: str = "") -> None:
+        """Build a slice: one or more repos, each in its own worktree, tested together, merged together."""
         cfg, work = self.cfg, self.cfg.root / "work" / item
-        path, test = cfg.root / repo["path"], repo["test"]
-        wt, st = work / "worktree", self._load(item)
-        if not st.get("gitdir"):  # first time; a resumed build keeps its worktree, branch and rounds
-            base, branch = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip(), f"factory/{item}"
-            git(path, "worktree", "add", "-q", "-b", branch, str(wt))
-            # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
-            gitdir = (wt / ".git").read_text().split("gitdir:", 1)[1].strip()
-            self._save(item, phase="build", title=title, repo=repo, req_docs=req_docs,
-                       base=base, branch=branch, gitdir=gitdir)
+        one = len(repos) == 1
+        st = _slice(self._load(item), work / "worktree")
+        if not st.get("built"):  # first time; a resumed build keeps its worktrees, branches and rounds
+            built = {}
+            for repo in repos:
+                path, wt = cfg.root / repo["path"], work / ("worktree" if one else f"worktree-{repo['name']}")
+                base, branch = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip(), f"factory/{item}"
+                git(path, "worktree", "add", "-q", "-b", branch, str(wt))
+                # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
+                built[repo["name"]] = {"base": base, "branch": branch, "worktree": str(wt),
+                                       "gitdir": (wt / ".git").read_text().split("gitdir:", 1)[1].strip()}
+            self._save(item, phase="build", title=title, repos=repos, req_docs=req_docs, built=built)
             st = self._load(item)
-        self.worktrees[item] = (path, wt)
-        base, wgit = st["base"], [f"--git-dir={st['gitdir']}", f"--work-tree={wt}"]
+        built = st["built"]
+        self.worktrees[item] = [(cfg.root / r["path"], Path(built[r["name"]]["worktree"])) for r in repos]
         docs = f"{req_docs}\nPlan: {work / 'tech-lead.md'}"
         cache = sandbox.cache_dir(item)
-        findings, last = guidance, ""
+        findings = {r["name"]: guidance for r in repos}
+        passed, last = set(), ""
         rounds = st.get("rounds_base") or 0
         cap = rounds + cfg.max_rounds
         while True:
@@ -364,46 +371,62 @@ class Pipeline:
                               "Options: give guidance, simplify the requirement, or stop.")
             rounds += 1
             status.update_item(item, rounds=rounds)
-            r = f"-r{rounds}"
-            self._stage(item, "Build")
-            await self.step(item, "builder", f"{docs}\nTest command: {test}\n" +
-                            (f"\nFix these findings, nothing else:\n{findings}" if findings else "Build the plan."),
-                            "qa", r, worktree=wt, stack=repo["stack"], bash_extra=[test])
-            self._commit(path, wgit, f"{item}: {title} (round {rounds})")
-            # QA before review, so the reviewer also reads QA's tests: a test can rig the gate.
-            self._stage(item, "QA")
-            qa = await self.step(item, "qa", f"{req_docs}\n"
-                                 f"Stage: {cfg.qa_stages[0]}\nTest command: {test}",
-                                 "code-reviewer", r, worktree=wt, bash_extra=[test])
-            self._commit(path, wgit, f"{item}: QA tests (round {rounds})")
-            last = f"qa{r}.md"
-            if verdict(qa) != "pass":
-                findings = qa
+            for repo in repos:
+                if repo["name"] in passed:
+                    continue
+                r = f"-r{rounds}" if one else f"-{repo['name']}-r{rounds}"
+                if problem := await self._build_repo(item, title, repo, built[repo["name"]], docs, req_docs,
+                                                     findings[repo["name"]], r, rounds, one, cache):
+                    findings[repo["name"]], last = problem
+                else:
+                    passed.add(repo["name"])
+                    findings[repo["name"]] = ""
+            if len(passed) < len(repos):
                 continue
-            (work / f"diff{r}.patch").write_text(git(path, *wgit, "diff", f"{base}...HEAD"))
-            review = await self.step(item, "code-reviewer", f"{docs}\nDiff: {work / f'diff{r}.patch'}",
-                                     "pipeline", r, worktree=wt)
-            last = f"code-reviewer{r}.md"
-            if verdict(review) != "approve":
-                findings = review
-                continue
-            gate = sandbox.run(shlex.split(test), wt, cache)
-            (work / f"gate{r}.log").write_text(gate.stdout + gate.stderr)
-            if gate.returncode != 0:
-                last = f"gate{r}.log"
-                findings = f"Test command exit {gate.returncode}:\n{(gate.stdout + gate.stderr)[-3000:]}"
-                continue
+            wts = {r["name"]: Path(built[r["name"]]["worktree"]) for r in repos}
             for stage in (s for s in cfg.qa if s.get("apps")):
                 self._stage(item, "QA")
-                if findings := await self._app_qa(item, stage, repo, wt, docs, r, cache):
-                    last = f"qa-{stage['name']}{r}.md"
+                if problem := await self._app_qa(item, stage, wts, docs, f"-r{rounds}", cache):
+                    last = f"qa-{stage['name']}-r{rounds}.md"
+                    note = "" if one else "Fix the findings that are in your repo; if none are, change nothing.\n"
+                    findings, passed = {r["name"]: note + problem for r in repos}, set()
                     break
             else:
                 break
-        self._save(item, phase="merge", diff=str(work / f"diff{r}.patch"))
+        self._save(item, phase="merge")
         await self._finish(item)
 
-    async def _app_qa(self, item: str, stage: dict, repo: dict, wt: Path, docs: str, r: str, cache: Path) -> str:
+    async def _build_repo(self, item, title, repo, b, docs, req_docs, findings, r, rounds, one, cache):
+        """One round for one repo: build, QA, review, gate. None when it passes, else (findings, file)."""
+        cfg, work = self.cfg, self.cfg.root / "work" / item
+        path, test, wt = cfg.root / repo["path"], repo["test"], Path(b["worktree"])
+        wgit = [f"--git-dir={b['gitdir']}", f"--work-tree={wt}"]
+        part = "" if one else f"You build only the {repo['name']} repo's part of the plan.\n"
+        self._stage(item, "Build")
+        await self.step(item, "builder", f"{part}{docs}\nTest command: {test}\n" +
+                        (f"\nFix these findings, nothing else:\n{findings}" if findings else "Build the plan."),
+                        "qa", r, worktree=wt, stack=repo["stack"], bash_extra=[test])
+        self._commit(path, wgit, f"{item}: {title} (round {rounds})")
+        # QA before review, so the reviewer also reads QA's tests: a test can rig the gate.
+        self._stage(item, "QA")
+        qa = await self.step(item, "qa", f"{part}{req_docs}\nStage: {cfg.qa_stages[0]}\nTest command: {test}",
+                             "code-reviewer", r, worktree=wt, bash_extra=[test])
+        self._commit(path, wgit, f"{item}: QA tests (round {rounds})")
+        if verdict(qa) != "pass":
+            return qa, f"qa{r}.md"
+        diff = work / f"diff{r}.patch"
+        diff.write_text(git(path, *wgit, "diff", f"{b['base']}...HEAD"))
+        self._save(item, diffs=self._load(item).get("diffs", {}) | {repo["name"]: str(diff)})
+        review = await self.step(item, "code-reviewer", f"{part}{docs}\nDiff: {diff}", "pipeline", r, worktree=wt)
+        if verdict(review) != "approve":
+            return review, f"code-reviewer{r}.md"
+        gate = sandbox.run(shlex.split(test), wt, cache)
+        (work / f"gate{r}.log").write_text(gate.stdout + gate.stderr)
+        if gate.returncode != 0:
+            return f"Test command exit {gate.returncode}:\n{(gate.stdout + gate.stderr)[-3000:]}", f"gate{r}.log"
+        return None
+
+    async def _app_qa(self, item: str, stage: dict, wts: dict[str, Path], docs: str, r: str, cache: Path) -> str:
         """QA drives the running app in a browser. Returns findings, or "" on a pass."""
         cfg, work, name = self.cfg, self.cfg.root / "work" / item, stage["name"]
         # ponytail: apps use the ports in the config, so one app QA runs at a time; per-item ports when it queues.
@@ -412,14 +435,14 @@ class Pipeline:
             procs = []
             try:
                 for rr in (x for x in cfg.repos if x["name"] in (stage.get("up") or [])):
-                    cwd = wt if rr["name"] == repo["name"] else cfg.root / rr["path"]  # the change runs from its worktree
+                    cwd = wts.get(rr["name"]) or cfg.root / rr["path"]  # changed repos run from their worktrees
                     procs.append(sandbox.start(shlex.split(rr["run"]), cwd, cache, work / f"app-{rr['name']}{r}.log"))
                 if down := [u for u in stage["apps"].values() if not _answers(u)]:
                     return f"The app did not start: {', '.join(down)} did not answer in 30 s. Logs: {work}/app-*{r}.log"
                 apps = "\n".join(f"- {k}: {u}" for k, u in stage["apps"].items())
                 qa = await self.step(item, "qa", f"App QA.\n{docs}\nStage: {name}\nApps:\n{apps}\n"
                                      f"Save screenshots in: {work / 'app-qa'}", "pipeline", f"-{name}{r}",
-                                     worktree=wt, browser=list(stage["apps"].values()))
+                                     worktree=next(iter(wts.values())), browser=list(stage["apps"].values()))
             finally:
                 for p in procs:
                     p.terminate()
@@ -430,14 +453,19 @@ class Pipeline:
         return "" if verdict(qa) == "pass" else qa
 
     async def _finish(self, item: str) -> None:
-        st, work = self._load(item), self.cfg.root / "work" / item
-        path, wt = self.cfg.root / st["repo"]["path"], work / "worktree"
-        self._merge(item, path, st["base"], st["branch"], st["title"])
-        git(path, "worktree", "remove", "--force", str(wt))
+        st = _slice(self._load(item), self.cfg.root / "work" / item / "worktree")
+        for repo in st["repos"]:  # every checkout must be ready before any merges, so a slice lands whole
+            b = st["built"][repo["name"]]
+            _ready(self.cfg.root / repo["path"], b["base"], b["branch"])
+        for repo in st["repos"]:
+            b, path = st["built"][repo["name"]], self.cfg.root / repo["path"]
+            self._merge(item, path, b["base"], b["branch"], st["title"])
+            git(path, "worktree", "remove", "--force", b["worktree"])
         self.worktrees.pop(item, None)
         status.handoff(item, "pipeline", "done", "merged", None)
-        await self._record(item, "-merge", f"Merged into {st['repo']['name']} ({path}): {st['title']}\n"
-                           f"Change: {st['diff']}\n{st['req_docs']}")
+        where = ", ".join(f"{r['name']} ({self.cfg.root / r['path']})" for r in st["repos"])
+        await self._record(item, "-merge", f"Merged into {where}: {st['title']}\n"
+                           f"Changes: {', '.join(st.get('diffs', {}).values())}\n{st['req_docs']}")
 
     async def _record(self, item: str, suffix: str, what: str) -> None:
         """App Knowledge's Record job. Best effort: the work it records stands even if this fails."""
@@ -452,10 +480,7 @@ class Pipeline:
         lock = Path(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()) / "factory-merge.lock"
         with lock.open("w") as f:
             fcntl.flock(f, fcntl.LOCK_EX)  # one merge per repo at a time
-            now = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip()
-            if now != base or git(path, "status", "--porcelain", "--untracked-files=no"):
-                raise Waiting(f"Ready to merge {branch}, but {path} is on {now} or has uncommitted changes. "
-                              f"Switch it to {base} with a clean tree, then answer to merge.")
+            _ready(path, base, branch)
             try:
                 git(path, "merge", "--no-ff", "-q", branch, "-m", f"Merge {item}: {title}")
             except subprocess.CalledProcessError as e:
@@ -481,3 +506,20 @@ def _answers(url: str, wait: float = 30) -> bool:
         except OSError:
             time.sleep(0.5)
     return False
+
+
+def _slice(st: dict, worktree: Path) -> dict:
+    """State saved before slices had one repo at the top level; read it as a slice of one."""
+    if "built" not in st and st.get("gitdir"):
+        st = st | {"repos": [st["repo"]], "diffs": {st["repo"]["name"]: st.get("diff", "")},
+                   "built": {st["repo"]["name"]: {"base": st["base"], "branch": st["branch"], "gitdir": st["gitdir"],
+                                                  "worktree": str(worktree)}}}
+    return st
+
+
+def _ready(path: Path, base: str, branch: str) -> None:
+    """Your checkout must still be on the base branch with no uncommitted changes."""
+    now = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    if now != base or git(path, "status", "--porcelain", "--untracked-files=no"):
+        raise Waiting(f"Ready to merge {branch}, but {path} is on {now} or has uncommitted changes. "
+                      f"Switch it to {base} with a clean tree, then answer to merge.")

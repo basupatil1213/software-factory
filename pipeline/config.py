@@ -82,6 +82,8 @@ class Config:
     warnings: list[str] = field(default_factory=list)
     qa: list[dict] = field(default_factory=list)       # each QA stage: name, up (repos to run), apps (name -> URL)
     browser_mcp: str = "@playwright/mcp@0.0.86"        # the browser tools app QA drives, an exact npm version
+    knowledge_store: str = "files"                     # files, postgres or gbrain (see pipeline/knowledge.py)
+    knowledge_path: Path | None = None                 # files: the folder of pages
 
     @property
     def knowledge_home(self) -> Path:
@@ -175,7 +177,14 @@ def load(path: str | Path) -> Config:
     per_run = {"default": 3, "builder": 5} | (((raw.get("budgets") or {}).get("per_run")) or {})
 
     slug = "".join(ch if ch.isalnum() else "_" for ch in str(project).lower())
-    knowledge_url = (raw.get("knowledge") or {}).get("url") or f"postgresql://localhost:5433/ak_{slug}"
+    kn = raw.get("knowledge") or {}
+    knowledge_store = kn.get("store", "files")
+    if knowledge_store not in ("files", "postgres", "gbrain"):
+        errors.append(f"knowledge.store: {knowledge_store} is not one of files, postgres, gbrain")
+    if knowledge_store == "postgres" and not kn.get("url"):
+        errors.append("knowledge.url: the Postgres database for the store, like postgresql://host/db")
+    knowledge_url = kn.get("url") or (f"postgresql://localhost:5433/ak_{slug}" if knowledge_store == "gbrain" else "")
+    knowledge_path = path.parent.resolve() / kn.get("path", "knowledge")
 
     if agents["vision-reviewer"].on and not (path.parent / "company" / "vision.md").exists():
         warnings.append("vision-reviewer is on but company/vision.md is missing: it has nothing to judge against")
@@ -207,7 +216,7 @@ def load(path: str | Path) -> Config:
     return Config(project, repos, agents, models, qa_stages, max_rounds,
                   int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door,
                   skill_changes, skills_dir, domains, warnings, qa,
-                  (raw.get("qa") or {}).get("browser", "@playwright/mcp@0.0.86"))
+                  (raw.get("qa") or {}).get("browser", "@playwright/mcp@0.0.86"), knowledge_store, knowledge_path)
 
 
 def paths(cfg: Config) -> dict[str, list[str]]:

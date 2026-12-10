@@ -92,7 +92,7 @@ def test_a_failing_board_never_stops_the_work(tmp_path):
 
     cfg, repo = project(tmp_path)
     item = asyncio.run(stages.Pipeline(cfg, scripted(), DownBoard()).submit("add a health endpoint"))
-    assert status.item(item)["state"] == "done"
+    assert status.item(item)["state"] == "done", status.item(item)["question"]
 
 
 def test_sync_resumes_a_waiting_item_from_an_answer_comment(tmp_path, monkeypatch):
@@ -123,7 +123,7 @@ def test_sync_resumes_a_waiting_item_from_an_answer_comment(tmp_path, monkeypatc
     assert status.item(item)["state"] == "waiting"
     board.replies = [(5001, "Build it anyway.")]
     cli.sync(cfg)
-    assert status.item(item)["state"] == "done"
+    assert status.item(item)["state"] == "done", status.item(item)["question"]
     board.replies = [(5001, "Build it anyway.")]
     cli.sync(cfg)                       # the same comment is not used twice (the item is done anyway)
     assert status.item(item)["answered_comment"] == 5001

@@ -11,7 +11,7 @@ from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher,
                               ToolUseBlock, query)
 from claude_agent_sdk._errors import ResultError
 
-from pipeline import sandbox, status
+from pipeline import knowledge, sandbox, status
 from pipeline.config import Config
 from pipeline.hooks import guard
 
@@ -99,9 +99,12 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
                   *(cfg.root / r["path"] for r in cfg.repos if "://" not in r["path"])]
     mcp = {}
     if spec.get("knowledge") in ("read", "write"):  # only App Knowledge writes the store
-        args = ["serve", "--surface", "starter"] + (["--access", "read-only"] if spec["knowledge"] == "read" else [])
-        mcp["knowledge"] = {"type": "stdio", "command": shutil.which("gbrain") or "gbrain", "args": args,
-                            "env": {"GBRAIN_HOME": str(cfg.knowledge_home)}}
+        if store := knowledge.open_store(cfg):
+            mcp["knowledge"] = knowledge.server(store, write=spec["knowledge"] == "write")
+        else:  # gbrain runs as its own server
+            args = ["serve", "--surface", "starter"] + (["--access", "read-only"] if spec["knowledge"] == "read" else [])
+            mcp["knowledge"] = {"type": "stdio", "command": shutil.which("gbrain") or "gbrain", "args": args,
+                                "env": {"GBRAIN_HOME": str(cfg.knowledge_home)}}
         tools.append("mcp__knowledge")
     if browser:  # app QA: a headless browser that may only open the app's own origins
         origins = ";".join(sorted({"/".join(u.split("/")[:3]) for u in browser}))
