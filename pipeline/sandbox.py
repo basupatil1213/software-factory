@@ -12,8 +12,15 @@ from pathlib import Path
 ENV_KEEP = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SHELL")
 
 # Secret files, as sandbox regexes; the same files guard.SECRET_GLOBS keeps from agents.
-SECRET_READS = [r"/\.env(\.[^/]*)?$", r"\.pem$", r"/id_[rd]sa[^/]*$", r"/\.(npm|net)rc$",
-                r"credential[^/]*$", r"secret[^/]*(/|$)", r"[Aa][Pp][Ii][-_]?[Kk][Ee][Yy][^/]*$"]
+# Secret-named data files only (no extension, or a data one), as in guard: code such as langsmith/secret.py stays
+# readable. Explicit character classes: macOS's sandbox regex mis-handles negated ones like [^/] here.
+_C = "[-_.a-zA-Z0-9]"
+_DATA = r"(\.(json|ya?ml|txt|env|key|pem|p12|pfx|toml|ini|cfg|conf|properties|csv|xml))?$"
+# Private keys, not certificates: CA bundles such as certifi's cacert.pem are public, and TLS needs them.
+SECRET_READS = [r"/\.env(\." + _C + "*)?$", "/" + _C + r"*([Kk][Ee][Yy]|[Pp][Rr][Ii][Vv])" + _C + r"*\.pem$",
+                r"\.(key|p12|pfx)$", r"/id_[rd]sa" + _C + "*$", r"/\.(npm|net)rc$",
+                "/" + _C + "*([Cc]redentials?|[Ss]ecrets?|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy][Ss]?)[-_a-zA-Z0-9]*" + _DATA,
+                "/" + _C + "*[Ss]ecrets?/"]
 HOME_SECRETS = (".ssh", ".aws", ".config/gh", ".docker")
 
 
@@ -53,7 +60,8 @@ def _profile(writable: list[Path], network: bool = False, socket: str | None = N
     rules += ["(deny file-write*)",
              "(allow file-write* " + " ".join(f'(subpath "{real(p)}")' for p in writable) +
              ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))']
-    rules += [f'(deny file-read* (regex #"{r}"))' for r in SECRET_READS]
+    # Contents only: tools such as pytest stat every file in the repo, and a file's existence is no secret.
+    rules += [f'(deny file-read-data (regex #"{r}"))' for r in SECRET_READS]
     rules += [f'(deny file-read* (subpath "{real(home / h)}"))' for h in HOME_SECRETS]
     if hide:  # Docker can reach the whole machine; blocking reads alone does not stop a socket connect
         rules += [f'(deny file-read* file-write* (literal "{hide}"))',

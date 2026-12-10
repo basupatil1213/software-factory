@@ -71,3 +71,19 @@ def test_home_secret_folders_are_hidden_on_linux(tmp_path):
                         "import pathlib; print(pathlib.Path.home().joinpath('.ssh', 'probe_key').exists())"],
                        cwd=tmp_path, cache=tmp_path / "cache")
     assert gate.stdout.strip() == "False", gate.stdout + gate.stderr
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the regex rules are macOS's")
+def test_code_named_secret_is_readable_and_secret_data_is_not(tmp_path):
+    from pipeline import sandbox
+    readable = ["lib/secret.py", "lib/credentials.py", "d/secretstorage/item.py", "lib/SecretsConfig.java",
+                "certifi/cacert.pem"]
+    hidden = ["lib/secret.yaml", "lib/client_secret.json", "lib/.secrets", "lib/API-KEYS.txt", "d/my-secrets/x.md",
+              "tls/privkey.pem", "tls/server-key.pem", "tls/server.key"]
+    for f in readable + hidden:
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x\n")
+    for f in readable:
+        assert sandbox.run(["cat", f], tmp_path, tmp_path / "c").returncode == 0, f
+    for f in hidden:
+        assert sandbox.run(["cat", f], tmp_path, tmp_path / "c").returncode != 0, f

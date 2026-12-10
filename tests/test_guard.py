@@ -52,6 +52,9 @@ def test_allows(tool, args):
     ("Read", {"file_path": "/repo/config/credentials.json"}, "secret"),
     ("Read", {"file_path": "/repo/.env.production.local"}, "secret"),
     ("Read", {"file_path": "/x/my-secrets/API-KEYS.txt"}, "secret"),
+    ("Read", {"file_path": "/repo/.secrets"}, "secret"),
+    ("Read", {"file_path": "/repo/client_secret.json"}, "secret"),
+    ("Read", {"file_path": "/repo/secrets/db.py"}, "secret"),
     ("Grep", {"path": "/repo", "glob": ".env*"}, "secret"),
 ])
 def test_review_bypasses_denied(tool, args, reason):
@@ -73,3 +76,13 @@ def test_reads_limited_to_read_roots():
 
 def test_tilde_inside_an_argument_is_fine():
     assert check("Bash", {"command": "git log HEAD~1"}, **OPTS) is None
+
+
+def test_code_that_only_has_the_word_in_its_name_is_readable():
+    from pipeline.hooks.guard import _secret
+    for path in ("/repo/app/auth/credentials.py", "/v/site-packages/langsmith/secret.py", "/repo/SecretsConfig.java",
+                 "/repo/secret_manager.py", "/v/site-packages/secretstorage/item.py", "/repo/api_keys.ts"):
+        assert not _secret(path), path
+    for path in ("/repo/credentials.json", "/x/API-KEYS.txt", "/repo/.secrets", "/repo/secrets/a.py",
+                 "/x/pranik-secrets/loose/notes.md", "/repo/secret.yaml"):
+        assert _secret(path), path

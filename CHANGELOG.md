@@ -6,6 +6,7 @@
 - **`warm`:** before any agent runs, the pipeline fills the item's package cache with your own unchanged code and network allowed. Default for java, kotlin and android, whose tools ignore the agents' proxy.
 - **`sandbox.docker`:** the test gate, apps for QA and agents' commands may use Docker, for Testcontainers and compose. Off by default.
 - **Fixed:** "or stop" in a question did nothing; an answer of "stop" was read as guidance and ran more rounds. Answering `stop`, or `factory stop <config> <item>`, now ends a waiting or interrupted item with nothing merged or pushed.
+- **Fixed:** the sandbox's secret-file rules blocked ordinary code and public files: any file named secret-something (a library's `secret.py`), the public CA bundle `cacert.pem` that HTTPS clients load, and even listing the example env file, which broke pytest's collection. The rules now cover secret data files (no extension or a data one), private keys, and folders named `secret(s)`, and they hide contents, not existence. macOS's sandbox regex mis-handles `[^/]`, which made the old rules wider than written.
 - **Fixed:** agents' commands inherited the factory's whole environment, so a token or database URL in your shell was visible to them. Every variable that looks secret is now set empty for agents; the Claude CLI keeps what it needs to sign in.
 - With `finish: branch` or `pr`, each item fetches the latest base from the remote and starts from it.
 - `front_door.account`: the gh login for board calls, when you have more than one. `finish.account` defaults to it.

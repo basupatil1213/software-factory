@@ -7,14 +7,25 @@ ALWAYS_BLOCKED = [
     (re.compile(r"\bpush\b.*(--force|\s-f\b|\s\+\S+)"), "force push"),
     (re.compile(r"\b(drop|truncate)\s+(database|schema|table)\b", re.I), "dropping data"),
 ]
-_SECRET_NAMES = [r"\.env(\.[\w.]+)?", r"[^/\s]*\.pem", r"id_[rd]sa\w*", r"\.npmrc", r"\.netrc",
-                 r"[^/\s]*credentials?[^/\s]*", r"[^/\s]*secrets?[^/\s]*", r"[^/\s]*api[-_]?keys?[^/\s]*"]
-SECRET = re.compile(r"(^|/|\s)(" + "|".join(_SECRET_NAMES) + r")(/|$|\s)", re.I)
+# A secret-named file is a data file (no extension, or one of these): credentials.json, API-KEYS.txt, .secrets.
+# Code that only has the word in its name (credentials.py, SecretsConfig.java, langsmith/secret.py) is not.
+DATA_EXT = ("json", "yaml", "yml", "txt", "env", "key", "pem", "p12", "pfx", "toml", "ini", "cfg", "conf",
+            "properties", "csv", "xml")
+_WORD = r"(credentials?|secrets?|api[-_]?keys?)"
+_SECRET_NAMES = [r"\.env(\.[\w.]+)?", r"[^/\s]*\.pem", r"id_[rd]sa\w*", r"\.npmrc", r"\.netrc"]
+_SECRET_FILE = r"[^/\s]*" + _WORD + r"[^/\s.]*(\.(" + "|".join(DATA_EXT) + r"))?"
+# A folder whose name ends in secret or secrets (secrets/, my-secrets/) is secret as a whole; secretstorage/ is not.
+SECRET = re.compile(r"(^|/|\s)((" + "|".join(_SECRET_NAMES) + r")(/|$|\s)|" + _SECRET_FILE + r"($|\s)|"
+                    r"[^/\s]*secrets?/)", re.I)
 # The same files as sandbox deny rules, so commands an agent runs (and the tests they start) can't read them either.
-SECRET_GLOBS = ["//**/.env", "//**/.env.*", "//**/*.pem", "//**/id_rsa*", "//**/id_dsa*", "//**/.npmrc",
-                "//**/.netrc", "//**/*credential*", "//**/*secret*", "//**/*secret*/**",
-                "//**/*api-key*", "//**/*API-KEY*", "//**/*api_key*",
-                "~/.ssh/**", "~/.aws/**", "~/.config/gh/**", "~/.docker/config.json"]
+_WORDS = ["credential", "credentials", "secret", "secrets", "api-key", "api-keys", "api_key", "api_keys",
+          "API-KEY", "API-KEYS", "API_KEY", "API_KEYS"]
+SECRET_GLOBS = (["//**/.env", "//**/.env.*", "//**/*.pem", "//**/id_rsa*", "//**/id_dsa*", "//**/.npmrc", "//**/.netrc",
+                 "//**/*secret/**", "//**/*secrets/**",
+                 "~/.ssh/**", "~/.aws/**", "~/.config/gh/**", "~/.docker/config.json"]
+                + [f"//**/*{w}" for w in _WORDS]
+                + [f"//**/*{w}*.{ext}" for w in ("credential", "secret", "api-key", "api_key", "API-KEY", "API_KEY")
+                   for ext in DATA_EXT])
 GIT_DIR = re.compile(r"^git\s+-C\s+\S+\s+")
 SHELL_META = re.compile(r"[;&|`<>\n]|\$\(")
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
