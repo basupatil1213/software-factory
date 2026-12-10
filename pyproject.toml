@@ -22,6 +22,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["pipeline"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"factory" = "pipeline/factory"  # agents, stacks and skills ship with the command
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",

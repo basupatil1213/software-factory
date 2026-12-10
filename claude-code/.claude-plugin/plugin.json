@@ -1,0 +1,8 @@
+{
+  "name": "software-factory",
+  "description": "Set up the software factory for a project, send it requests, answer its questions and watch its work",
+  "version": "0.1.0",
+  "author": { "name": "Basavaraj Patil" },
+  "homepage": "https://github.com/basupatil1213/software-factory",
+  "license": "MIT"
+}

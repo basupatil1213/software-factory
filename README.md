@@ -38,10 +38,18 @@ Systems: macOS and Linux. Windows inside WSL2.
 
 ## Quick start
 
+**With Claude Code.** Install the plugin, then ask Claude to set the factory up for your project:
+
+```
+/plugin install software-factory --marketplace basupatil1213/software-factory
+```
+
+It installs the `factory` command, writes your `factory.yaml` from your real repos, runs the checks, and sends your requests. Or call it by name: `/software-factory:factory`.
+
+**By hand.**
+
 ```bash
-git clone https://github.com/basupatil1213/software-factory.git ~/software-factory
-cd ~/software-factory && uv sync
-alias factory="$HOME/software-factory/.venv/bin/factory"
+uv tool install git+https://github.com/basupatil1213/software-factory
 createdb factory
 ```
 

@@ -32,10 +32,10 @@ You need:
 Then install the factory:
 
 ```
-git clone <this repo> ~/software-factory
-cd ~/software-factory && uv sync
-alias factory="$HOME/software-factory/.venv/bin/factory"
+uv tool install git+https://github.com/basupatil1213/software-factory
 ```
+
+To update it later: `uv tool upgrade software-factory`. With Claude Code, the plugin does this for you: `/plugin install software-factory --marketplace basupatil1213/software-factory`.
 
 Postgres on a laptop:
 

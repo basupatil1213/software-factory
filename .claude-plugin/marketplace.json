@@ -1,0 +1,12 @@
+{
+  "name": "software-factory",
+  "owner": { "name": "Basavaraj Patil" },
+  "description": "A team of AI agents that turns a product request into merged, tested code in your own repos",
+  "plugins": [
+    {
+      "name": "software-factory",
+      "source": "./claude-code",
+      "description": "Set up the software factory for a project, send it requests, answer its questions and watch its work"
+    }
+  ]
+}

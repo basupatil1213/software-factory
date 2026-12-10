@@ -13,11 +13,10 @@ from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher,
                               ThinkingBlock, ToolUseBlock, query)
 from claude_agent_sdk._errors import ResultError
 
-from pipeline import knowledge, sandbox, status
+from pipeline import FACTORY_DIR, knowledge, sandbox, status
 from pipeline.config import Config
 from pipeline.hooks import guard
 
-FACTORY_DIR = Path(__file__).resolve().parent.parent / "factory"
 AGENTS_DIR = FACTORY_DIR / "agents"
 PLUGIN_DIR = FACTORY_DIR / "plugin"  # factory skills, packaged as a local plugin named "factory"
 # Most published skills are written for a chat with a person; this one block adapts all of them.

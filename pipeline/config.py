@@ -45,7 +45,9 @@ def warm_command(repo: dict) -> str | None:
     if "warm" in repo:
         return repo["warm"] or None  # warm: "" turns it off
     return repo["test"] if repo.get("stack") in WARM_STACKS else None
-STACKS_DIR = Path(__file__).resolve().parent.parent / "factory" / "stacks"
+from pipeline import FACTORY_DIR
+
+STACKS_DIR = FACTORY_DIR / "stacks"
 
 STAGES = {
     "Intake": ("intake", []),
