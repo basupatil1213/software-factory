@@ -77,6 +77,18 @@ def test_each_person_can_open_pull_requests_as_themselves(tmp_path, monkeypatch)
     assert config.load(tmp_path / "factory.yaml").finish["account"] == "me"
 
 
+def test_a_dot_env_next_to_the_config_is_read_and_the_shell_wins(tmp_path, monkeypatch):
+    from pipeline import status
+    (tmp_path / "factory.yaml").write_text(
+        "project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\nfinish: {mode: pr}\n")
+    (tmp_path / ".env").write_text("# mine\nexport FACTORY_GH_ACCOUNT='me'\n"
+                                   "FACTORY_DATABASE_URL=postgresql://team:s3cret@db.example/factory\nX_SHELL=file\n")
+    monkeypatch.setattr(config.os, "environ", {"X_SHELL": "shell"})
+    assert config.load(tmp_path / "factory.yaml").finish["account"] == "me"
+    assert config.os.environ["X_SHELL"] == "shell"
+    assert status.shown(config.os.environ["FACTORY_DATABASE_URL"]) == "postgresql://team:***@db.example/factory"
+
+
 def test_finish_mode_must_be_known(tmp_path):
     (tmp_path / "factory.yaml").write_text(
         "project: t\nrepos:\n  - {name: a, path: ., stack: java, test: 'true'}\nfinish: {mode: ship}\n")

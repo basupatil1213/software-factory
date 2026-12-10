@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import time
 import urllib.request
@@ -240,7 +241,7 @@ class Pipeline:
         return json.loads(p.read_text()) if p.exists() else {}
 
     async def _run(self, item: str, work) -> None:
-        status.update_item(item, pid=os.getpid())
+        status.update_item(item, pid=os.getpid(), host=socket.gethostname())
         try:
             await work
             self._stage(item, "Done", state="done")

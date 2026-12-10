@@ -254,6 +254,8 @@ How many items may run at once. Read but not enforced yet.
 
 ## Environment variables
 
+Set them in your shell, or in a `.env` file next to `factory.yaml` (one `NAME=value` per line). A variable already set in your shell wins over the file. Keep `.env` out of git: `factory doctor` stops you if it is committed. Agents never see any of these values.
+
 | Variable | Meaning |
 |---|---|
 | `ANTHROPIC_API_KEY` | Claude access for the agents. Without it, agents use your Claude Code sign-in |

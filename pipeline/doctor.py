@@ -67,6 +67,14 @@ def project(r: Report, path: str) -> None:
             r.err(f"config: {line}")
         return
     r.ok(f"config: {cfg.project}, {len(cfg.repos)} repos")
+    env = Path(path).resolve().parent / ".env"
+    if env.is_file():
+        tracked = _run("git", "-C", str(env.parent), "ls-files", "--error-unmatch", env.name)
+        if tracked and tracked.returncode == 0:
+            r.err(".env is committed to git: anyone who can read the repo has your passwords",
+                  "git rm --cached .env, add .env to .gitignore, and change the passwords in it")
+        else:
+            r.ok(".env: your own settings, not in git")
     for w in cfg.warnings:
         r.warn(w)
 
@@ -103,9 +111,9 @@ def project(r: Report, path: str) -> None:
     status.use(cfg.status_url)
     try:
         status.init()
-        r.ok(f"status database: {status.URL}" + (" (shared with the team)" if cfg.status_url else ""))
+        r.ok(f"status database: {status.shown()}" + ("" if status.URL == "postgresql:///factory" else " (shared with the team)"))
     except Exception as e:
-        r.err(f"status database {status.URL}: {type(e).__name__}",
+        r.err(f"status database {status.shown()}: {type(e).__name__}",
               "start Postgres, or set team.database (or FACTORY_DATABASE_URL) to one you can reach")
 
     store = knowledge.open_store(cfg)

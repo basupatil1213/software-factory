@@ -479,8 +479,11 @@ def test_an_item_whose_process_died_is_marked_interrupted(tmp_path):
     status.update_item("dead-1", pid=2 ** 22 + 7)  # no such process
     status.create_item("alive-1", "feature", "y", "Build", None)
     status.update_item("alive-1", pid=os.getpid())
+    status.create_item("theirs-1", "feature", "z", "Build", None)
+    status.update_item("theirs-1", pid=2 ** 22 + 7, host="a-teammates-laptop")  # running on another machine
     assert "dead-1" in status.mark_interrupted()
     assert status.item("dead-1")["state"] == "interrupted" and status.item("alive-1")["state"] == "running"
+    assert status.item("theirs-1")["state"] == "running"
 
 
 def test_a_waiting_item_needs_an_answer_to_resume(tmp_path):

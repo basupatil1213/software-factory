@@ -39,7 +39,7 @@ finish: { mode: pr }      # merge | branch | pr
 
 Show the user the file before saving it. Never put a secret in it: the factory reads secrets from the environment.
 
-In a shared team config, leave out `finish.account`. A person with more than one gh login sets their own with `export FACTORY_GH_ACCOUNT=<their login>`.
+In a shared team config, leave out `finish.account` and any database password. Each person's own settings go in a `.env` file next to `factory.yaml`, which must be in `.gitignore`: `FACTORY_DATABASE_URL=<the full URL with their login>` for the team database, and `FACTORY_GH_ACCOUNT=<their gh login>` if they have more than one. Ask the user to write that file themselves; do not ask them to paste passwords into the chat.
 
 ## 3. Check the machine
 

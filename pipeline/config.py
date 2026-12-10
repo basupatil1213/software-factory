@@ -132,10 +132,25 @@ def _agent(name: str, raw) -> Agent:
     raise ConfigError(f"agents.{name}: expected on, off or a mapping, got {raw!r}")
 
 
+def load_env(path: Path) -> None:
+    """Each person's own settings (database URL, gh login) from a .env next to factory.yaml.
+    A variable already set in the shell wins."""
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip().removeprefix("export ").strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = (s.strip() for s in line.split("=", 1))
+            if len(v) > 1 and v[0] == v[-1] and v[0] in "'\"":
+                v = v[1:-1]
+            os.environ.setdefault(k, v)
+
+
 def load(path: str | Path) -> Config:
     path = Path(path)
     if not path.is_file():
         raise ConfigError(f"no config at {path}")
+    load_env(path.parent / ".env")
     raw = yaml.safe_load(path.read_text()) or {}
     errors, warnings = [], []
 

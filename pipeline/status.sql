@@ -55,6 +55,7 @@ ALTER TABLE factory.handoffs ADD COLUMN IF NOT EXISTS comment_id bigint;
 CREATE UNIQUE INDEX IF NOT EXISTS feedback_once ON factory.feedback (handoff_id, signal);
 ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS answered_comment bigint;
 ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS pid int;  -- the process running it
+ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS host text;  -- the machine that process is on
 ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS owner text;    -- whose factory runs it (git email)
 ALTER TABLE factory.items ADD COLUMN IF NOT EXISTS project text;  -- several projects can share one database
 ALTER TABLE factory.handoffs ADD COLUMN IF NOT EXISTS summary text;  -- a few lines, so teammates see progress  -- last /answer used

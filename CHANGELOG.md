@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`.env` next to `factory.yaml`:** each person's own settings (the team database URL, their gh login) without touching the shell profile. The shell still wins; `factory doctor` stops you if the file is committed and no longer prints the database password.
+- **Team view fix:** on a shared status database, starting the factory marked teammates' running items as interrupted, because their processes are on other machines. Items now record their machine, and only that machine checks them.
 - **`FACTORY_GH_ACCOUNT`:** each person's gh login for pushes and pull requests, so a team can share one `factory.yaml`.
 - **Install from the GitHub link:** `uv tool install git+https://github.com/basupatil1213/software-factory`. The agents, stacks and skills now ship inside the package, so an install outside a clone works.
 - **Claude Code plugin:** `/plugin install software-factory --marketplace basupatil1213/software-factory` adds a `factory` skill that installs the command, writes `factory.yaml` from your repos, runs `factory doctor`, and sends requests.

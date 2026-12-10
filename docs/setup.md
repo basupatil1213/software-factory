@@ -125,9 +125,16 @@ team:
   database: postgresql://factory-db.internal/factory
 ```
 
+Put only the address in the shared config: everyone who can read the repo can read it. Each person keeps the full URL, with the login and password, in a `.env` file next to `factory.yaml`, out of git:
+
+```
+FACTORY_DATABASE_URL=postgresql://factory_team:<password>@factory-db.internal/factory
+FACTORY_GH_ACCOUNT=<your gh login, if you have more than one>
+```
+
 Each person needs:
 
-- network access and a login to that database (one role per person is fine);
+- network access and a login to that database (one shared login for the team is simplest: every table belongs to it);
 - `git config user.email` set, so their items show who owns them;
 - the same `project:` name in their `factory.yaml`.
 

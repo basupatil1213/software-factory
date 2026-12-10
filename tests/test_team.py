@@ -45,7 +45,7 @@ def test_status_database_precedence(monkeypatch):
     assert status.URL == "postgresql://team-host/factory"
     monkeypatch.setenv("FACTORY_DATABASE_URL", "postgresql:///mine")
     status.use("postgresql://elsewhere/factory")
-    assert status.URL == "postgresql://team-host/factory"  # the environment variable wins: unchanged
+    assert status.URL == "postgresql:///mine"  # the variable wins, even one set after start by a project's env file
 
 
 def test_doctor_names_each_gap(tmp_path, capsys):

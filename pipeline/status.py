@@ -1,5 +1,7 @@
 """The factory's status tables in Postgres (schema `factory`)."""
 import os
+import re
+import socket
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -11,8 +13,12 @@ URL = os.environ.get("FACTORY_DATABASE_URL", "postgresql:///factory")
 def use(url: str | None) -> None:
     """The status database: FACTORY_DATABASE_URL wins, then the config's team.database, then the local one."""
     global URL
-    if url and "FACTORY_DATABASE_URL" not in os.environ:
-        URL = url
+    URL = os.environ.get("FACTORY_DATABASE_URL") or url or URL  # read now: the project's .env may have set it
+
+
+def shown(url: str | None = None) -> str:
+    """The database URL without its password, for printing."""
+    return re.sub(r"(//[^/:@]+):[^/@]*@", r"\1:***@", url or URL)
 
 
 def connect() -> psycopg.Connection:
@@ -152,9 +158,10 @@ def mark_interrupted() -> list[str]:
         except PermissionError:
             return True
         return True
-    # ponytail: pid on this machine only; a shared database across machines needs a host column or a heartbeat.
+    # Only this machine's items: on a shared database a teammate's pid means nothing here.
     with connect() as c:
-        rows = c.execute("SELECT id, pid FROM factory.items WHERE state = 'running'").fetchall()
+        rows = c.execute("SELECT id, pid FROM factory.items WHERE state = 'running' AND (host = %s OR host IS NULL)",
+                         (socket.gethostname(),)).fetchall()
         dead = [i for i, pid in rows if not (pid and alive(pid))]
         for i in dead:
             c.execute("UPDATE factory.items SET state = 'interrupted', question = %s WHERE id = %s", (INTERRUPTED, i))
