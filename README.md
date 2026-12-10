@@ -71,27 +71,22 @@ The full guide, from a fresh machine, is [docs/setup.md](docs/setup.md). Every c
 
 ```mermaid
 flowchart TD
-    R(["Your request"]) --> I["<b>Intake</b><br/>sorts it, checks for duplicates<br/>yours and your team's"]
-    I --> Q["<b>Requirement</b><br/>Requirement Analyst, checked by<br/>Vision, Market Research and Security"]
+    R(["Your request"]) --> I["<b>Intake</b><br/>sorts it, checks for duplicates"]
+    I --> Q["<b>Requirement</b><br/>Requirement Analyst, checked for<br/>vision, market and security"]
     Q --> S & D
     subgraph P ["In parallel"]
-        S["<b>Solution</b><br/>Solution Architect ⇄ Architecture Reviewer"]
-        D["<b>Design</b><br/>Product Designer ⇄ Design Reviewer"]
+        S["<b>Solution</b><br/>Architect ⇄ Reviewer"]
+        D["<b>Design</b><br/>Designer ⇄ Reviewer"]
     end
-    S & D --> T{"<b>Trust gate</b><br/>Security Reviewer<br/>threat model"}
+    S & D --> T{"<b>Trust gate</b><br/>threat model"}
     T -- "findings" --> P
-    T -- "approved" --> L["<b>Plan</b><br/>Tech Lead: which repos,<br/>the contract between them, the steps"]
-    L --> B1
-    subgraph B ["Build: each repo in its own worktree"]
-        direction LR
-        B1["Builder"] --> B2["QA tests"] --> B3["Code Reviewer"] --> B4["Test gate<br/>in the OS sandbox"]
-    end
-    B3 -- "real defects" --> B1
-    B4 -- "fails" --> B1
-    B4 -- "passes" --> A["<b>QA on the running app</b><br/>every journey in a browser,<br/>with screenshots"]
-    A -- "fails" --> B1
-    A -- "passes" --> M(["<b>Merge</b><br/>all repos or none,<br/>App Knowledge records it"])
     T -. "needs a decision" .-> Y(["Waits on you"])
+    T -- "approved" --> L["<b>Plan</b><br/>Tech Lead: repos, contract, steps"]
+    L --> B["<b>Build</b>, each repo in its own worktree<br/>Builder → QA tests → Code Reviewer<br/>→ test gate in the OS sandbox"]
+    B -- "findings: back to the Builder" --> B
+    B -- "passes" --> A["<b>QA on the running app</b><br/>every journey in a browser"]
+    A -- "fails" --> B
+    A -- "passes" --> M(["<b>Merge</b><br/>all repos or none"])
 ```
 
 Agents talk to each other inside a stage. Plain Python moves work between stages, and only that code merges, writes to the board or asks you anything. Each maker and reviewer pair has a round limit (3 by default). When they can't agree, the item waits on you with the last findings. The Code Reviewer sends a build back only for real defects; design gaps and polish come back as follow-ups in the merge note.
