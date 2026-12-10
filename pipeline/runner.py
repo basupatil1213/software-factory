@@ -1,4 +1,5 @@
 """Runs one agent. The only way any agent runs: instructions, model, tools, guards and cost."""
+import asyncio
 import hashlib
 import json
 import shutil
@@ -139,18 +140,30 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]},
     )
     started, calls, result, error = datetime.now(timezone.utc), [], None, None
+    # A connection cut off (the laptop slept or went offline) must not hold the item for ever. Only time with
+    # no message counts, and macOS's monotonic clock stops while asleep, so a sleep alone never trips it.
+    minutes = spec.get("idle_minutes", 10)
+    stream = query(prompt=prompt, options=opts).__aiter__()
     try:
-        async for msg in query(prompt=prompt, options=opts):
+        while True:
+            try:
+                msg = await asyncio.wait_for(stream.__anext__(), timeout=minutes * 60)
+            except StopAsyncIteration:
+                break
             if isinstance(msg, AssistantMessage):
                 calls += [b.name for b in msg.content if isinstance(b, ToolUseBlock)]
             elif isinstance(msg, ResultMessage):
                 result = msg
     except ResultError as e:  # budget or turn cap: the result message already arrived
         error = str(e)
+    except TimeoutError:
+        result, error = None, f"nothing from the agent for {minutes} minutes"
+        await stream.aclose()
     u = (result.usage or {}) if result else {}
     run = {
         "item_id": item, "agent": agent, "model": model, "instructions_version": version,
-        "status": "ok" if result and not result.is_error and not error else (result.subtype if result else "failed"),
+        "status": "ok" if result and not result.is_error and not error else
+                  (result.subtype if result else "timeout" if error else "failed"),
         "input_tokens": u.get("input_tokens"), "output_tokens": u.get("output_tokens"),
         "cache_tokens": (u.get("cache_creation_input_tokens") or 0) + (u.get("cache_read_input_tokens") or 0),
         "cost_usd": result.total_cost_usd if result else None, "turns": result.num_turns if result else None,

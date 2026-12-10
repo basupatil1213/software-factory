@@ -23,6 +23,13 @@ def sync(cfg) -> int:
             return 0
         board.setup()
         pipe = stages.Pipeline(cfg, board=board)
+        status.mark_interrupted()
+        for item in status.interrupted():
+            print(f"run  {item}: resuming after an interruption")
+            try:
+                asyncio.run(pipe.resume(item))
+            except Exception as e:
+                print(f"err  {item}: {type(e).__name__}: {e}")
         for item, issue, used in status.waiting_on_board():
             fresh = [(cid, text) for cid, text in board.answers(issue) if cid > (used or 0) and text]
             if fresh:
@@ -102,6 +109,7 @@ def knowledge(cfg, job: str, text: str = "") -> int:
 
 
 def show(cfg) -> int:
+    status.mark_interrupted()
     for id_, kind, stage, state, rounds, cost, title, question in status.items():
         print(f"{id_}  {kind:<9} {stage:<12} {state:<8} r{rounds}  ${cost:.2f}  {title}")
         if question:
@@ -123,6 +131,9 @@ def main() -> None:
         s = sub.add_parser(name, help=help_)
         s.add_argument("config")
         s.add_argument("text")
+    s = sub.add_parser("resume", help="carry on an interrupted item (the laptop slept or the process ended)")
+    s.add_argument("config")
+    s.add_argument("item")
     s = sub.add_parser("answer", help="answer a waiting item; it carries on from where it stopped")
     s.add_argument("config")
     s.add_argument("item")
@@ -141,6 +152,10 @@ def main() -> None:
         sys.exit(show(cfg))
     if a.cmd == "skills":
         sys.exit(skills(cfg))
+    if a.cmd == "resume":
+        status.mark_interrupted()
+        asyncio.run(stages.Pipeline(cfg, board=make_board(cfg)).resume(a.item))
+        sys.exit(show(cfg))
     if a.cmd == "answer":
         asyncio.run(stages.Pipeline(cfg, board=make_board(cfg)).resume(a.item, a.text))
         sys.exit(show(cfg))

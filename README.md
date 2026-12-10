@@ -28,6 +28,14 @@ Product Strategist (19) ──features in roadmap order──▶ Intake (15)
 
 Always on: App Knowledge (3), Company Knowledge, Factory Coach (5), the pipeline (code), the feedback loop.
 
+### When a run is cut off
+
+If the laptop sleeps or shuts down, or the process ends, the item is not lost. An agent that sends nothing for
+10 minutes after the laptop wakes (`idle_minutes` in its instructions) is stopped, and the item becomes
+**interrupted**. So does any item still marked running when its process is gone. `factory resume factory.yaml
+<item>` carries it on from its saved place: approved designs, the worktree and its round count are kept.
+`factory sync` resumes interrupted items by itself.
+
 ### Stacks
 
 Each repo names a stack, and the factory ships a builder for it: `python`, `web`, `ios`, `android`,

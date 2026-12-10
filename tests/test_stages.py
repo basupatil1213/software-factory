@@ -1,5 +1,7 @@
 """The loop rules, with scripted agents instead of model runs."""
 import asyncio
+import json
+import os
 import subprocess
 
 import pytest
@@ -446,3 +448,41 @@ def test_an_app_that_never_starts_is_a_finding(tmp_path):
         stages._answers.__defaults__ = (30,)
     assert item_row(item)[3:5] == ("waiting", 3)
     assert not merged(repo)
+
+
+# Interruptions: the laptop sleeps or shuts down mid-run.
+def test_a_cut_off_agent_interrupts_and_resume_carries_on(tmp_path):
+    cfg, repo = project(tmp_path)
+    cut = {"once": True}
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "solution-architect" and cut.pop("once", False):
+            return {"status": "timeout", "error": "nothing from the agent for 10 minutes", "text": None}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    pipe = stages.Pipeline(cfg, run)
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    row = status.item(item)
+    assert row["state"] == "interrupted" and "Resume carries it on" in row["question"]
+    assert "design" in json.loads((cfg.root / "work" / item / "state.json").read_text())["approved"]
+    asyncio.run(pipe.resume(item))
+    assert status.item(item)["state"] == "done" and merged(repo)
+
+
+def test_an_item_whose_process_died_is_marked_interrupted(tmp_path):
+    cfg, _ = project(tmp_path)
+    status.create_item("dead-1", "feature", "x", "Build", None)
+    status.update_item("dead-1", pid=2 ** 22 + 7)  # no such process
+    status.create_item("alive-1", "feature", "y", "Build", None)
+    status.update_item("alive-1", pid=os.getpid())
+    assert "dead-1" in status.mark_interrupted()
+    assert status.item("dead-1")["state"] == "interrupted" and status.item("alive-1")["state"] == "running"
+
+
+def test_a_waiting_item_needs_an_answer_to_resume(tmp_path):
+    cfg, _ = project(tmp_path)
+    pipe = stages.Pipeline(cfg, scripted(quick="VERDICT: stop"))
+    item = asyncio.run(pipe.submit("x"))
+    with pytest.raises(ValueError, match="waiting"):
+        asyncio.run(pipe.resume(item))

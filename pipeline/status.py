@@ -119,3 +119,30 @@ def waiting_on_board() -> list[tuple[str, int, int | None]]:
     with connect() as c:
         return c.execute("SELECT id, issue, answered_comment FROM factory.items "
                          "WHERE state = 'waiting' AND issue IS NOT NULL").fetchall()
+
+
+INTERRUPTED = "The run stopped part way (the laptop slept or shut down, or the process ended). Resume carries it on."
+
+
+def mark_interrupted() -> list[str]:
+    """Running items whose process is gone become interrupted. Returns their ids."""
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    # ponytail: pid on this machine only; a shared database across machines needs a host column or a heartbeat.
+    with connect() as c:
+        rows = c.execute("SELECT id, pid FROM factory.items WHERE state = 'running'").fetchall()
+        dead = [i for i, pid in rows if not (pid and alive(pid))]
+        for i in dead:
+            c.execute("UPDATE factory.items SET state = 'interrupted', question = %s WHERE id = %s", (INTERRUPTED, i))
+    return dead
+
+
+def interrupted() -> list[str]:
+    with connect() as c:
+        return [r[0] for r in c.execute("SELECT id FROM factory.items WHERE state = 'interrupted' ORDER BY created_at")]

@@ -4,6 +4,7 @@ Agents only think; the pipeline owns git, the test gate, merges and the status t
 import asyncio
 import fcntl
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -22,6 +23,10 @@ BUILDABLE = {"feature", "change"}  # other paths arrive in step 4
 
 class Waiting(Exception):
     """The item needs you; the message is the question."""
+
+
+class Interrupted(Exception):
+    """An agent was cut off part way; the item can resume from its saved place."""
 
 
 class Failed(Exception):
@@ -78,6 +83,8 @@ class Pipeline:
         hid = status.handoff(item, agent, to, verdict_, rel)
         if comment := self._say(item, gh_board.handoff_comment(agent, to, verdict_, rel, text)):
             status.set_comment(hid, comment)
+        if res["status"] == "timeout":
+            raise Interrupted(f"{agent}: {res.get('error')}")
         if res["status"] != "ok":
             raise Failed(f"{agent} stopped: {res['status']} {res.get('error') or ''}".strip())
         return text
@@ -106,26 +113,26 @@ class Pipeline:
         await self._run(item, self._feature(item, request))
         return item
 
-    async def resume(self, item: str, answer: str) -> None:
-        """Carry on a waiting item with your answer, from where it stopped."""
+    async def resume(self, item: str, answer: str = "") -> None:
+        """Carry on a waiting item with your answer, or an interrupted one, from where it stopped."""
         row = status.item(item)
-        if row["state"] != "waiting":
-            raise ValueError(f"{item} is {row['state']}, not waiting")
+        if row["state"] not in ("waiting", "interrupted") or (row["state"] == "waiting" and not answer):
+            raise ValueError(f"{item} is {row['state']}: only a waiting item (with an answer) or an interrupted one resumes")
         if row.get("issue"):
             self.issues[item] = row["issue"]
         st = self._load(item)
-        note = f"Owner's answer to \"{row['question']}\": {answer}"
+        note = f"Owner's answer to \"{row['question']}\": {answer}" if answer else ""
         if st.get("phase") == "merge":
             work = self._finish(item)
         elif st.get("phase") == "build":
             work = self._build(item, st["title"], st["repo"], st["req_docs"], guidance=note)
         elif st.get("phase") == "solution":  # approved tracks are kept; the rest runs again with the answer
-            docs = f"{st['docs']}\n\n{note}"
+            docs = f"{st['docs']}\n\n{note}".strip()
             work = self._design_plan_build(item, st["title"], docs)
         else:  # items from before state.json have only their title
-            work = self._feature(item, f"{st.get('request') or row['title']}\n\n{note}")
+            work = self._feature(item, f"{st.get('request') or row['title']}\n\n{note}".strip())
         status.update_item(item, state="running", question=None)
-        self._say(item, f"Resumed with your answer: {answer}")
+        self._say(item, f"Resumed with your answer: {answer}" if answer else "Resumed after an interruption.")
         await self._run(item, work)
 
     def _save(self, item: str, **fields) -> None:
@@ -138,6 +145,7 @@ class Pipeline:
         return json.loads(p.read_text()) if p.exists() else {}
 
     async def _run(self, item: str, work) -> None:
+        status.update_item(item, pid=os.getpid())
         try:
             await work
             self._stage(item, "Done", state="done")
@@ -145,6 +153,9 @@ class Pipeline:
         except Waiting as w:
             self._stage(item, "Waiting on you", state="waiting", question=str(w))
             self._say(item, f"**Waiting on you.** {w}")
+        except Interrupted as e:  # keep the worktree and the saved place; resume carries on
+            status.update_item(item, state="interrupted", question=f"{status.INTERRUPTED} ({e})"[:500])
+            self._say(item, f"**Interrupted.** {e}. It carries on with resume or the next sync.")
         except Exception as e:  # Failed, or anything unexpected: the item must not stay "running"
             reason = str(e) if isinstance(e, Failed) else f"{type(e).__name__}: {e}"
             status.update_item(item, stage="Failed", state="failed", question=reason[:500])
@@ -155,8 +166,10 @@ class Pipeline:
                 subprocess.run([*SAFE_GIT, "-C", str(repo), "worktree", "remove", "--force", str(wt)], capture_output=True)
 
     async def _feature(self, item: str, request: str) -> None:
+        repos = "\n".join(f"- {r['name']} ({r['stack']})" for r in self.cfg.repos)
         card = await self.step(item, "intake", f"Request:\n{request}\n\nThis project's Company Knowledge: "
-                               f"{self.cfg.root / 'company'}", "requirement-analyst")
+                               f"{self.cfg.root / 'company'}\nIts repos (the knowledge store may not know them all "
+                               f"yet):\n{repos}", "requirement-analyst")
         kind, title = (field(card, "TYPE") or "").lower(), field(card, "TITLE") or request[:60]
         status.update_item(item, type=kind or "unknown", title=title)
         for name in ("MISSING", "DUPLICATE"):
@@ -238,10 +251,14 @@ class Pipeline:
             tracks["design"] = ("product-designer", "design-reviewer", f"{docs}\nYour design folder: {work / 'design'}")
         if not tracks:
             return docs
-        if todo := {k: t for k, t in tracks.items() if k not in done}:
+
+        async def approve(k: str) -> None:  # saved as each track is approved, so a stop keeps it
+            done[k] = await self._track(item, *tracks[k])
+            self._save(item, approved={n: str(p) for n, p in done.items()})
+
+        if todo := [k for k in tracks if k not in done]:
             self._stage(item, "Solution")
-            done |= dict(zip(todo, await asyncio.gather(*(self._track(item, *t) for t in todo.values()))))
-            self._save(item, approved={k: str(v) for k, v in done.items()})
+            await asyncio.gather(*(approve(k) for k in todo))
         if self._on("security-reviewer"):
             self._stage(item, "Trust")
             tp1 = sorted(work.glob("security-reviewer-r*.md"))[-1:]
