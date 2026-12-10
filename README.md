@@ -8,7 +8,7 @@ It works for any project: you describe your repos and their test commands in one
 
 ## Contents
 
-- [What it does today](#what-it-does-today)
+- [Features](#features)
 - [Quick start](#quick-start)
 - [How work flows](#how-work-flows)
 - [Commands](#commands)
@@ -17,26 +17,20 @@ It works for any project: you describe your repos and their test commands in one
 - [Documentation](#documentation)
 - [Development](#development)
 
-## What it does today
+## Features
 
-| Area | State |
-|---|---|
-| Feature and change requests, from request to merge | Built, run live end to end |
-| Requirement, vision and security checks | Built |
-| Solution and screen design in parallel, with reviewers | Built |
-| Trust gate (threat model before any code) | Built |
-| Build, QA tests, code review, sandboxed test gate | Built |
-| QA on the running app in a browser, with screenshots | Built |
-| An item that changes more than one repo | Built and tested; not yet run live |
-| Resume after the laptop sleeps or the process ends | Built |
-| GitHub Projects board and `/answer` comments | Built |
-| Team view across machines | Built |
-| Bug reports: root cause, a failing test proven to fail, then the fix | Built |
-| Security issues: triage, proven hole, fix, security check of the fix; nothing secret on the board | Built |
-| Tech debt requests | Intake sorts them; the path is not built yet |
-| Release, release watching, Product Strategist, Factory Coach | Designed, not built |
-
-Any stack works: each repo names its own test command. `python`, `web`, `ios`, `android`, `infrastructure` and `ai-evals` come with builder guides; any other stack gets a general builder, and you can add your own guide in `factory-stacks/<stack>/builder.md`. Items can end in a local merge, a pushed branch or a draft pull request (`finish`), and tests that need Docker can have it (`sandbox.docker`).
+- **From request to pull request.** Write what you want in plain words. Intake sorts it, then it moves through requirement, design, build, QA and review until it merges into your checkout, or lands as a branch or a draft pull request.
+- **Checks before code.** A requirement analyst, a vision check and a security review shape the request before anyone builds it.
+- **Solution and screen design in parallel**, each with its own reviewer, then a trust gate: a threat model of the design before any code is written.
+- **Build with proof.** Builders write tests first, QA writes more, a code reviewer blocks only real defects, and every change must pass your own test command in a sandbox with no network.
+- **QA on the running app.** The app is started and driven in a real browser, with a screenshot of every state.
+- **Bug reports.** The root cause is found, a failing test is proven to fail on today's code, and only then is the fix built. The test stays as a regression test.
+- **Security issues.** Triage first, then a proven hole, the fix and a security check of the fix. Nothing about the hole goes on the board, and a security fix is never pushed on its own.
+- **Several repos in one change.** Each repo builds in its own worktree, they are tested together, and they merge together or not at all.
+- **Any stack.** Each repo names its own test command. Python, web, iOS, Android, infrastructure and AI evals come with builder guides, any other stack gets a general builder, and you can add your own guide. Tests that start containers can use Docker.
+- **Picks up where it stopped** after the laptop sleeps or the process ends.
+- **A GitHub Projects board** to file work, follow it and answer questions with `/answer` comments.
+- **Team view.** Point everyone at one status database to see what the whole team is working on.
 
 Systems: macOS and Linux. Windows inside WSL2.
 
