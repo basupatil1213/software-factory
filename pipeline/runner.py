@@ -86,6 +86,9 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
     skills = agent_skills(cfg, agent, spec, plugin_dir)
     plugins = [p for p in (plugin_dir, cfg.skills_dir)
                if skills and p and (p / ".claude-plugin" / "plugin.json").is_file()]
+    if "VERDICT:" in instructions:  # the pipeline reads the verdict from the first line only
+        instructions += ("\n\nYour final message must start with the VERDICT line itself: no status line, "
+                         "greeting or heading before it.")
     if skills:
         tools.append("Skill")
         instructions += SKILL_RULES + "\n\nBefore any other step, load each of your skills with the Skill tool: " + ", ".join(skills) + "."

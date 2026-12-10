@@ -3,6 +3,7 @@ Intake > Requirement > Plan > Build <> Review > QA (local) > merge.
 Agents only think; the pipeline owns git, the test gate, merges and the status table."""
 import asyncio
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -56,6 +57,7 @@ def field(text: str, name: str) -> str | None:
 class Pipeline:
     def __init__(self, cfg: Config, run=runner.run_agent, board=None):
         self.cfg, self.run, self.board, self.issues, self.worktrees = cfg, run, board, {}, {}
+        self.counters = {}  # item -> {name: last round number used in this run}
 
     def _stage(self, item: str, stage: str, **fields) -> None:
         status.update_item(item, stage=stage, **fields)
@@ -75,9 +77,13 @@ class Pipeline:
             return None
 
     async def step(self, item: str, agent: str, prompt: str, to: str, suffix: str = "", **kw) -> str:
+        path = self.cfg.root / "work" / item / f"{agent}{suffix}.md"
+        # Progress: a step that already finished with this same prompt is not run again; its saved output is used.
+        done = hashlib.sha256(f"{agent}\n{prompt}".encode()).hexdigest()[:16]
+        if path.exists() and self._load(item).get("steps", {}).get(path.stem) == done:
+            return path.read_text()
         res = await self.run(self.cfg, item, agent, prompt, **kw)
         text = res.get("text") or ""
-        path = self.cfg.root / "work" / item / f"{agent}{suffix}.md"
         path.write_text(text)
         verdict_, rel = verdict(text) or field(text, "TYPE"), str(path.relative_to(self.cfg.root))
         hid = status.handoff(item, agent, to, verdict_, rel)
@@ -87,7 +93,36 @@ class Pipeline:
             raise Interrupted(f"{agent}: {res.get('error')}")
         if res["status"] != "ok":
             raise Failed(f"{agent} stopped: {res['status']} {res.get('error') or ''}".strip())
+        self._save(item, steps=self._load(item).get("steps", {}) | {path.stem: done})
         return text
+
+    def _begin(self, item: str, kind: str, note: str) -> None:
+        """Start a run of the item: where it starts, and the round numbers it starts from, so a replay
+        after an interruption takes the same path and finds each finished step under the same name."""
+        numbers = {}
+        for p in (self.cfg.root / "work" / item).glob("*.md"):
+            if m := re.fullmatch(r"(.+?)-(r|gate)(\d+)", p.stem):
+                key = m[1] if m[2] == "r" else f"{m[1]}-gate"
+                numbers[key] = max(numbers.get(key, 0), int(m[3]))
+        st = self._load(item)
+        self._save(item, entry={"kind": kind, "note": note}, numbers=numbers, steps={},
+                   rounds_base=status.item(item)["rounds"], entry_approved=st.get("approved", {}))
+        self.counters.pop(item, None)
+
+    def _next(self, item: str, key: str) -> int:
+        c = self.counters.setdefault(item, {})
+        c[key] = c.get(key, self._load(item).get("numbers", {}).get(key, 0)) + 1
+        return c[key]
+
+    def _entry(self, item: str, kind: str, note: str):
+        st = self._load(item)
+        if kind == "merge":
+            return self._finish(item)
+        if kind == "build":
+            return self._build(item, st["title"], st["repo"], st["req_docs"], guidance=note)
+        if kind == "solution":  # approved tracks are kept; the rest runs again with the answer
+            return self._design_plan_build(item, st["title"], f"{st['docs']}\n\n{note}".strip())
+        return self._feature(item, f"{st.get('request') or status.item(item)['title']}\n\n{note}".strip())
 
     async def submit(self, request: str, issue: int | None = None) -> str | None:
         """Run a request. With a board, it gets an issue and card (or uses the issue it came from).
@@ -110,6 +145,7 @@ class Pipeline:
                 self._say(item, f"Factory item `{item}` started.")
                 self._board(item, "stage", "Intake")
         self._save(item, request=request)
+        self._begin(item, "feature", "")
         await self._run(item, self._feature(item, request))
         return item
 
@@ -121,16 +157,13 @@ class Pipeline:
         if row.get("issue"):
             self.issues[item] = row["issue"]
         st = self._load(item)
-        note = f"Owner's answer to \"{row['question']}\": {answer}" if answer else ""
-        if st.get("phase") == "merge":
-            work = self._finish(item)
-        elif st.get("phase") == "build":
-            work = self._build(item, st["title"], st["repo"], st["req_docs"], guidance=note)
-        elif st.get("phase") == "solution":  # approved tracks are kept; the rest runs again with the answer
-            docs = f"{st['docs']}\n\n{note}".strip()
-            work = self._design_plan_build(item, st["title"], docs)
-        else:  # items from before state.json have only their title
-            work = self._feature(item, f"{st.get('request') or row['title']}\n\n{note}".strip())
+        if row["state"] == "interrupted" and not answer and st.get("entry"):
+            kind, note = st["entry"]["kind"], st["entry"]["note"]  # replay the same run; finished steps are reused
+        else:
+            kind = st.get("phase") if st.get("phase") in ("merge", "build", "solution") else "feature"
+            note = f"Owner's answer to \"{row['question']}\": {answer}" if answer else ""
+            self._begin(item, kind, note)
+        work = self._entry(item, kind, note)
         status.update_item(item, state="running", question=None)
         self._say(item, f"Resumed with your answer: {answer}" if answer else "Resumed after an interruption.")
         await self._run(item, work)
@@ -179,7 +212,8 @@ class Pipeline:
             raise Waiting(f"Intake sorted this as {kind or 'unclear'}; only feature and change run in this version.")
 
         work, company = self.cfg.root / "work" / item, self.cfg.root / "company"
-        ctx = f"Company Knowledge: {company} (vision doc: {company / 'vision.md'})"
+        ctx = (f"Company Knowledge: {company} (vision doc: {company / 'vision.md'})\nRepos:\n" +
+               "\n".join(f"- {r['name']} ({r['stack']}) at {self.cfg.root / r['path']}" for r in self.cfg.repos))
         self._stage(item, "Requirement")
         notes = ""
         if self._on("vision-reviewer"):
@@ -243,7 +277,7 @@ class Pipeline:
     async def _solution_and_design(self, item: str, docs: str) -> str:
         """Solution and design tracks in parallel, then the trust gate. Returns docs plus the approved designs."""
         work, tracks = self.cfg.root / "work" / item, {}
-        done = {k: Path(v) for k, v in self._load(item).get("approved", {}).items()}
+        done = {k: Path(v) for k, v in self._load(item).get("entry_approved", {}).items()}
         (work / "design").mkdir(exist_ok=True)
         if self._on("solution-architect"):
             tracks["solution"] = ("solution-architect", "architecture-reviewer", docs)
@@ -263,7 +297,7 @@ class Pipeline:
             self._stage(item, "Trust")
             tp1 = sorted(work.glob("security-reviewer-r*.md"))[-1:]
             for _ in range(self.cfg.max_rounds):
-                n = len(list(work.glob("security-reviewer-gate*.md"))) + 1  # numbered on across resumes
+                n = self._next(item, "security-reviewer-gate")
                 designs = "".join(f"\nApproved {k}: {v}" for k, v in done.items())
                 gate = await self.step(item, "security-reviewer", f"Trust gate.\n{docs}{designs}\n" +
                                        (f"Your requirement check: {tp1[0]}" if tp1 else ""), "tech-lead", f"-gate{n}")
@@ -284,8 +318,7 @@ class Pipeline:
         """A maker and its checker, up to max_rounds. Returns the approved doc."""
         work = self.cfg.root / "work" / item
         for _ in range(self.cfg.max_rounds):
-            # Numbered on from earlier runs, so a trust-gate send-back or a resume keeps every round.
-            r = f"-r{len(list(work.glob(f'{maker}-r*.md'))) + 1}"
+            r = f"-r{self._next(item, maker)}"  # numbered on from earlier runs, so every round is kept
             out = await self.step(item, maker, prompt + (f"\n\nRevise your last design for these findings:\n{findings}"
                                                          if findings else ""), checker, r)
             if "BLOCKED:" in out:
@@ -310,7 +343,7 @@ class Pipeline:
         cfg, work = self.cfg, self.cfg.root / "work" / item
         path, test = cfg.root / repo["path"], repo["test"]
         wt, st = work / "worktree", self._load(item)
-        if st.get("phase") != "build":  # first time; a resumed build keeps its worktree, branch and rounds
+        if not st.get("gitdir"):  # first time; a resumed build keeps its worktree, branch and rounds
             base, branch = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip(), f"factory/{item}"
             git(path, "worktree", "add", "-q", "-b", branch, str(wt))
             # Read now, before any agent runs: an agent could rewrite wt/.git to point git somewhere else.
@@ -323,7 +356,7 @@ class Pipeline:
         docs = f"{req_docs}\nPlan: {work / 'tech-lead.md'}"
         cache = sandbox.cache_dir(item)
         findings, last = guidance, ""
-        rounds = status.item(item)["rounds"]
+        rounds = st.get("rounds_base") or 0
         cap = rounds + cfg.max_rounds
         while True:
             if rounds >= cap:

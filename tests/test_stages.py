@@ -486,3 +486,25 @@ def test_a_waiting_item_needs_an_answer_to_resume(tmp_path):
     item = asyncio.run(pipe.submit("x"))
     with pytest.raises(ValueError, match="waiting"):
         asyncio.run(pipe.resume(item))
+
+
+def test_resume_reruns_only_the_step_that_was_cut_off(tmp_path):
+    cfg, repo = project(tmp_path)
+    calls, cut = [], {"code-reviewer": True}
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        calls.append(agent)
+        if cut.pop(agent, False):  # the laptop sleeps during the first code review
+            return {"status": "timeout", "error": "nothing for 10 minutes", "text": None}
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    pipe = stages.Pipeline(cfg, run)
+    item = asyncio.run(pipe.submit("add a health endpoint"))
+    assert status.item(item)["state"] == "interrupted"
+    first = list(calls)
+    calls.clear()
+    asyncio.run(stages.Pipeline(cfg, run).resume(item))  # a new process: nothing in memory
+    assert status.item(item)["state"] == "done" and merged(repo)
+    assert calls == ["code-reviewer", "app-knowledge"]  # every finished step was reused
+    assert first[-1] == "code-reviewer" and status.item(item)["rounds"] == 1
