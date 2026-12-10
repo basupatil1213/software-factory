@@ -14,5 +14,6 @@ First working version: feature and change requests go from a plain request to me
 - **Team view** through one shared status database: `factory team`, `factory ask --team`, and Intake checking teammates' work.
 - **Board:** GitHub Projects, with `factory sync`.
 - **Tools:** `factory doctor`, a setup guide and a configuration reference.
+- **Licence:** MIT.
 
 Not built yet: the bug, security fix and tech debt paths; Release and Release Watcher; Product Strategist; Factory Coach.

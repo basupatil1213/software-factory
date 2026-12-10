@@ -165,3 +165,7 @@ uv run pytest -q
 ```
 
 Security issues: see [SECURITY.md](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE). The shipped skills keep their own licences (MIT or Apache-2.0), listed in [factory/plugin/SOURCES.md](factory/plugin/SOURCES.md).

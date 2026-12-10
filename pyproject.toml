@@ -3,6 +3,8 @@ name = "software-factory"
 version = "0.1.0"
 description = "A team of AI agents that turns a product request into merged, tested code in your own repos"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "claude-agent-sdk>=0.2.190",
