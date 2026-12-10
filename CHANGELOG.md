@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`repos.<name>.commands`:** extra commands a Builder may run in that repo (a code generator, a baseline script). Before, a fix that needed one stopped half done.
 - **Resume rebuilds a missing worktree** from the item's branch, so an item whose worktree was removed still carries on.
 - **Crashes no longer lose work:** an unexpected error (the agent SDK, the network, a bug in the factory) now leaves the item interrupted with its worktree, and `factory resume` carries on from the last finished step. Only a deliberate failure fails it.
 - **Large tool output:** the agent message limit is 64 MB, not the SDK's 1 MB; an edit to a big generated file or a long test log crashed the item.

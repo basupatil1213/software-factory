@@ -664,10 +664,12 @@ class Pipeline:
         wgit = [f"--git-dir={b['gitdir']}", f"--work-tree={wt}"]
         part = "" if one else f"You build only the {repo['name']} repo's part of the plan.\n"
         self._stage(item, "Build")
+        extra = repo.get("commands", [])  # the repo's own tools, such as a generator for a checked-in file
         await self.step(item, "builder", f"{part}{docs}\nTest command: {test}\n" +
+                        (f"Other commands you may run: {', '.join(extra)}\n" if extra else "") +
                         (f"\nFix these findings, nothing else (leave anything under Follow-ups):\n{findings}"
                          if findings else "Build the plan."),
-                        "qa", r, worktree=wt, stack=repo["stack"], bash_extra=[test])
+                        "qa", r, worktree=wt, stack=repo["stack"], bash_extra=[test, *extra])
         self._commit(path, wgit, f"{item}: {title} (round {rounds})", _agent_files(work, wt))
         # QA before review, so the reviewer also reads QA's tests: a test can rig the gate.
         self._stage(item, "QA")

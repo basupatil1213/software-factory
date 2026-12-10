@@ -172,6 +172,9 @@ def load(path: str | Path) -> Config:
     if not repos:
         errors.append("repos: at least one repo is needed")
     for i, r in enumerate(repos):
+        cmds = r.get("commands", [])
+        if not (isinstance(cmds, list) and all(isinstance(c, str) and c.strip() for c in cmds)):
+            errors.append(f"repos[{i}].commands: expected a list of commands, got {cmds!r}")
         for key in ("name", "path", "stack", "test"):
             if not r.get(key):
                 errors.append(f"repos[{i}].{key}: missing")

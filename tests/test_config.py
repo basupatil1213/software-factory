@@ -123,3 +123,13 @@ def test_budgets_apply_only_when_paying_per_token(tmp_path, monkeypatch):
     assert cfg.budget_for("builder") is None
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert cfg.budget_for("builder") == 5
+
+
+def test_repo_commands_must_be_a_list(tmp_path):
+    (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true', "
+                                           "commands: [scripts/gen.sh]}\n")
+    assert config.load(tmp_path / "factory.yaml").repos[0]["commands"] == ["scripts/gen.sh"]
+    (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true', "
+                                           "commands: scripts/gen.sh}\n")
+    with pytest.raises(config.ConfigError, match="commands"):
+        config.load(tmp_path / "factory.yaml")

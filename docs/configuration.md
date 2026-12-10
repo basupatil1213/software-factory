@@ -49,6 +49,7 @@ At least one. Each repo:
 | `stack` | yes | Any name. `python`, `web`, `ios`, `android`, `infrastructure` and `ai-evals` have their own builder guides; any other stack (`java`, `go`, `rust`, ...) gets the general builder, which learns the stack from the repo |
 | `test` | yes | The command that must pass. It runs in the OS sandbox with no network |
 | `run` | for app QA | Starts the app, for QA on the running app |
+| `commands` | no | Other commands the Builder may run in this repo, such as a generator for a checked-in file: `[scripts/generate-baseline.sh]`. Each is a command prefix, run in the sandbox. Builders otherwise run only git, `ls` and the test command |
 | `warm` | no | Fills the item's package cache before any agent runs, with network, on your unchanged code. Default: the test command for `java`, `kotlin` and `android`, none for other stacks. `warm: ""` turns it off |
 
 **Your own stack guide.** Put `factory-stacks/<stack>/builder.md` next to factory.yaml to teach the builder your stack: your framework, your test layout, your rules. It is used before the factory's own. Copy one from the factory's `factory/stacks/` to start. Set `stacks: <folder>` to use another folder.
