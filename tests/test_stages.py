@@ -688,3 +688,19 @@ def test_test_output_is_not_committed_only_what_agents_wrote(tmp_path):
     files = subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True).stdout.split()
     assert merged(repo) and "new.py" in files and "app.py" in files
     assert "target/A.class" not in files and "stray.txt" not in files
+
+
+def test_qa_is_given_the_committed_change(tmp_path):
+    cfg, repo = project(tmp_path)
+    seen = {}
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        if agent == "qa":
+            seen["prompt"] = prompt
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    from pathlib import Path
+    patch = Path(seen["prompt"].rsplit("The change: ", 1)[1].strip())
+    assert "+y = 2" in patch.read_text()  # the builder's committed edit, which `git diff` no longer shows

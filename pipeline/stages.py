@@ -673,7 +673,10 @@ class Pipeline:
         self._commit(path, wgit, f"{item}: {title} (round {rounds})", _agent_files(work, wt))
         # QA before review, so the reviewer also reads QA's tests: a test can rig the gate.
         self._stage(item, "QA")
-        qa = await self.step(item, "qa", f"{part}{req_docs}\nStage: {cfg.qa_stages[0]}\nTest command: {test}",
+        built = work / f"built{r}.patch"  # committed, so `git diff` in the worktree shows none of it
+        built.write_text(git(path, *wgit, "diff", f"{b.get('since', b['base'])}...HEAD"))
+        qa = await self.step(item, "qa", f"{part}{req_docs}\nStage: {cfg.qa_stages[0]}\nTest command: {test}\n"
+                             f"The change is committed in your worktree, so `git diff` is empty. The change: {built}",
                              "code-reviewer", r, worktree=wt, bash_extra=[test])
         self._commit(path, wgit, f"{item}: QA tests (round {rounds})", _agent_files(work, wt))
         if verdict(qa) != "pass":
