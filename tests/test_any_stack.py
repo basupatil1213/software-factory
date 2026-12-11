@@ -162,3 +162,9 @@ def test_agent_commands_never_go_to_the_background():
     env = runner.ISOLATION_ENV
     assert env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
     assert int(env["BASH_MAX_TIMEOUT_MS"]) >= 30 * 60_000  # a long suite finishes in the foreground
+
+
+def test_agents_java_runs_headless_and_keeps_your_options():
+    from pipeline import runner
+    assert runner.headless_java({})["JAVA_TOOL_OPTIONS"] == "-Djava.awt.headless=true"
+    assert runner.headless_java({"JAVA_TOOL_OPTIONS": "-Xmx2g"})["JAVA_TOOL_OPTIONS"] == "-Xmx2g -Djava.awt.headless=true"

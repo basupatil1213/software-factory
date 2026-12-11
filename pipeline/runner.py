@@ -45,6 +45,13 @@ SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|KEY|CREDENTIAL|AUTH|DATABASE_URL|_
                          r"^AZURE_|^GOOGLE_|^PG", re.I)
 
 
+def headless_java(env: dict | None = None) -> dict:
+    """Java that touches images or fonts starts the macOS window server, which an agent's sandboxed shell
+    cannot reach: the test waits for ever. Agents never need a window, so their Java runs headless."""
+    opts = (os.environ if env is None else env).get("JAVA_TOOL_OPTIONS", "")
+    return {"JAVA_TOOL_OPTIONS": f"{opts} -Djava.awt.headless=true".strip()}
+
+
 def hidden_env(env: dict | None = None) -> dict:
     """Agents' commands inherit the factory's environment (the SDK passes it on), so every variable that looks
     secret is set empty for them. Kept: what the Claude CLI itself needs to sign in, including the cloud
@@ -191,7 +198,8 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         # One message can carry a whole tool result: a long test log or an edit to a big generated file.
         # The SDK's 1 MB default failed the item outright.
         max_buffer_size=64 * 1024 * 1024,
-        env=hidden_env() | ISOLATION_ENV | sandbox.cache_env(cache) | {"GBRAIN_HOME": str(cfg.knowledge_home)} |
+        env=hidden_env() | ISOLATION_ENV | headless_java() | sandbox.cache_env(cache) |
+            {"GBRAIN_HOME": str(cfg.knowledge_home)} |
             ({"DOCKER_HOST": f"unix://{s}"} if cfg.docker and (s := sandbox.docker_socket()) else {}),
         hooks={"PreToolUse": [HookMatcher(matcher=None, hooks=[hook])]},
         thinking={"type": "adaptive", "display": "summarized"},  # the dashboard shows the reasoning
