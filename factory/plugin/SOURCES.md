@@ -4,7 +4,7 @@ Third-party skills, copied unchanged except for deleted files (listed per skill)
 Licence texts are in `licenses/`. The factory adapts all of them at run time with
 one rule block (`SKILL_RULES` in `pipeline/runner.py`): no asking, no commits, no installs.
 
-Copied 2026-12-09. Vetted for hidden instructions and chat-only steps before adding.
+Copied 2026-12-09; the design, animation and ponytail skills 2026-12-11. Vetted for hidden instructions and chat-only steps before adding.
 
 | Skill | Source (repo @ commit, path) | Licence | Files removed | Used by |
 |---|---|---|---|---|
@@ -21,6 +21,12 @@ Copied 2026-12-09. Vetted for hidden instructions and chat-only steps before add
 | architecture-decision-records | wshobson/agents @ 31c8c6b062bf, plugins/documentation-generation/skills/architecture-decision-records | MIT | | app-knowledge |
 | security-requirement-extraction | wshobson/agents @ 31c8c6b062bf, plugins/security-scanning/skills/security-requirement-extraction | MIT | references/details.md (Python templates) | security-reviewer |
 | gdpr-data-handling | wshobson/agents @ 31c8c6b062bf, plugins/hr-legal-compliance/skills/gdpr-data-handling | MIT | | security-reviewer |
+| ui-ux-pro-max | nextlevelbuilder/ui-ux-pro-max-skill @ 95b29e8302d4, .claude/skills/ui-ux-pro-max | MIT | scripts/tests/ | product-designer |
+| emil-design-eng | emilkowalski/skills @ 8191efe18fc8, skills/emil-design-eng | MIT | | product-designer |
+| animate | emilkowalski/skills @ 8191efe18fc8, skills/animate | MIT | | product-designer |
+| choreograph | emilkowalski/skills @ 8191efe18fc8, skills/choreograph | MIT | | product-designer |
+| find-animation-opportunities | emilkowalski/skills @ 8191efe18fc8, skills/find-animation-opportunities | MIT | | product-designer |
+| ponytail | DietrichGebert/ponytail @ 14f133a35df6, skills/ponytail | MIT | | builder (every stack) |
 
 The factory's own skills (no third-party source): research-sources (market-research, security-reviewer).
 

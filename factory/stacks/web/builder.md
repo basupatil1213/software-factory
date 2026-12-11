@@ -1,5 +1,5 @@
 ---
-skills: [tdd, incremental-implementation, code-simplification]
+skills: [tdd, incremental-implementation, code-simplification, ponytail]
 writes: ["{worktree}"]
 bash: [git status, git diff, git ls-files, ls, npm ci --ignore-scripts, npm install --ignore-scripts]
 max_turns: 60

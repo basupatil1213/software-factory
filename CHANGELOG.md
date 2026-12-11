@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Design, motion and lean-code skills:** the Product Designer gets ui-ux-pro-max and four of Emil Kowalski's animation skills (emil-design-eng, animate, choreograph, find-animation-opportunities), may run python3 for ui-ux-pro-max's search, and notes how each state change moves. Every Builder gets ponytail, so it writes only the code the task needs.
 - **One full suite per round:** the Builder and QA run only the tests their change touches; the gate runs the whole test command once. With a long suite a round took three full runs.\n- **`sandbox.access: full`:** agents' commands run with no network or write limits; the OS still refuses secret files and folders, and secret variables, `git push` and `gh` stay blocked. For tools the sandbox gets in the way of.
 - **Java tests refused their own local server on macOS:** Java's dual-stack sockets reach 127.0.0.1 as an IPv6 address the sandbox's localhost rule does not match, so whenever IPv6 was up (a VPN, for one) every local HTTP test failed with "Operation not permitted". Java in the gate and in agents' commands now uses IPv4 (`-Djava.net.preferIPv4Stack=true`).
 - **QA reads the committed change:** the pipeline commits the Builder's work before QA, so `git diff` showed QA nothing and it reported every fix missing. QA now gets the change as a patch file.

@@ -235,7 +235,7 @@ A security item is never pushed, whatever the mode: pushing would show anyone wh
 
 ## skills
 
-Each agent gets a few skills: short guides that teach method, such as test-first or a review checklist. The factory ships 11 from well-used open-source collections ([SOURCES.md](../factory/plugin/SOURCES.md) lists each source and licence). An agent sees only the skills its file lists, never your own installed ones.
+Each agent gets a few skills: short guides that teach method, such as test-first or a review checklist. The factory ships 19 from well-used open-source collections ([SOURCES.md](../factory/plugin/SOURCES.md) lists each source and licence). An agent sees only the skills its file lists, never your own installed ones.
 
 ```yaml
 skills:
