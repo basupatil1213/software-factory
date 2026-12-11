@@ -66,6 +66,7 @@ factory bootstrap factory.yaml   # the agents read the repos once
 | The user wants to | Run |
 |---|---|
 | ask for a change | `factory submit factory.yaml "<the request, in their words>"` |
+| plan only, no build yet | `factory submit --plan-only factory.yaml "<the request>"`; answer `build` later |
 | report a security hole | `factory submit --security factory.yaml "<details>"` |
 | see their items | `factory status factory.yaml` |
 | see the whole team's items | `factory team factory.yaml` |

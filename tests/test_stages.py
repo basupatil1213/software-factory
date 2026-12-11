@@ -612,6 +612,17 @@ def test_a_slice_merges_nothing_if_one_checkout_moved(tmp_path):
     assert status.item(item)["state"] == "waiting" and not merged(api) and not merged(web)
 
 
+def test_plan_only_waits_at_the_plan_and_build_carries_on(tmp_path):
+    cfg, repo = project(tmp_path)
+    pipe = stages.Pipeline(cfg, scripted())
+    item = asyncio.run(pipe.submit("add a health endpoint", plan_only=True))
+    row = status.item(item)
+    assert row["state"] == "waiting" and "Plan ready" in row["question"] and not merged(repo)
+    assert not (cfg.root / "work" / item / "worktree").exists()
+    asyncio.run(pipe.resume(item, "build"))
+    assert status.item(item)["state"] == "done" and merged(repo)
+
+
 def test_a_plan_naming_an_unknown_repo_waits(tmp_path):
     cfg, api, web = two_repos(tmp_path)
     base = scripted()

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Plan only:** `factory submit --plan-only` runs a request through requirement, solution, design and plan, then waits with the plan. Answer `build` to build it, or `stop`.
 - **A skill for every agent's gap:** 25 more skills. The Design, Architecture and Vision Reviewers get their first skills; the Bug Investigator gets systematic-debugging, the Code Reviewer ponytail-review, QA playwright-expert, the Solution Architect API and database design, Market Research competitor analysis and personas. Every Builder gets verification-before-completion, and the iOS, Android and web builders get skills for their stack.
 - **Java stack guide:** `stack: java` now has its own builder guide, with java-architect and spring-boot-engineer.
 - **Design, motion and lean-code skills:** the Product Designer gets ui-ux-pro-max and four of Emil Kowalski's animation skills (emil-design-eng, animate, choreograph, find-animation-opportunities), may run python3 for ui-ux-pro-max's search, and notes how each state change moves. Every Builder gets ponytail, so it writes only the code the task needs.

@@ -158,9 +158,10 @@ class Pipeline:
             return self._design_plan_build(item, st["title"], f"{st['docs']}\n\n{note}".strip())
         return self._feature(item, f"{st.get('request') or status.item(item)['title']}\n\n{note}".strip())
 
-    async def submit(self, request: str, issue: int | None = None, security: bool = False) -> str | None:
+    async def submit(self, request: str, issue: int | None = None, security: bool = False,
+                     plan_only: bool = False) -> str | None:
         """Run a request. With a board, it gets an issue and card (or uses the issue it came from).
-        None if that issue already has an item."""
+        None if that issue already has an item. plan_only: wait once the plan is ready; "build" carries on."""
         item = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}"
         if not status.create_item(item, "new", "Security issue" if security else request[:80], "Intake", issue,
                                   self.owner, self.cfg.project):
@@ -183,7 +184,7 @@ class Pipeline:
                 status.update_item(item, issue=issue)
                 self._say(item, f"Factory item `{item}` started.", f"Factory item `{item}` started.")
                 self._board(item, "stage", "Intake")
-        self._save(item, request=request)
+        self._save(item, request=request, plan_only=plan_only)
         self._begin(item, "feature", "")
         await self._run(item, self._feature(item, request))
         return item
@@ -500,6 +501,11 @@ class Pipeline:
         known = {r["name"]: r for r in self.cfg.repos}
         if not names or (bad := [n for n in names if n not in known]):
             raise Waiting(f"Plan names repos {names or 'none'}; the config has {', '.join(known)}.")
+        if self._load(item).get("plan_only"):  # answering resumes at the build, with this plan
+            plan_path = self.cfg.root / "work" / item / "tech-lead.md"
+            self._save(item, phase="build", title=title, repos=[known[n] for n in names], req_docs=docs,
+                       plan=str(plan_path), seed=str(seed) if seed else None)
+            raise Waiting(f"Plan ready: work/{item}/tech-lead.md. Answer \"build\" to build it, or \"stop\".")
         await self._build(item, title, [known[n] for n in names], docs, seed=seed)
 
     async def _solution_and_design(self, item: str, docs: str) -> str:
