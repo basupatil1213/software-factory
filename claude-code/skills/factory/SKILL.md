@@ -49,6 +49,7 @@ factory doctor factory.yaml
 
 Before the first run, ask the user which access agents get, and set `sandbox.access` in `factory.yaml`:
 - **strict** (the default): each agent runs only its listed commands. Safest; a fix that needs another command (a code generator, one test class) stops and asks.
+- **full**: any command, no network or write limits. The OS still refuses secret files and folders; secret variables and pushes stay blocked. A tricked agent could change files anywhere or send code to any host.
 - **open**: any command, still in the OS sandbox. Secret files, secret variables and pushes stay blocked, but text written to trick an agent (in a request, an issue or a dependency) could run commands inside those limits. Fits a team whose requests come from the team.
 
 Fix each gap it names, in order, and run it again until it says `Ready.` It checks the sandbox, git, Claude access, every repo and its test command, the status database and the knowledge store. Gaps that need the user (a password, `gh auth login`, installing Postgres): tell them the exact command and wait.

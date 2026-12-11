@@ -1,5 +1,8 @@
 """The security fix path: triage first, then the bug path held to the brief, and nothing secret on the board."""
 import asyncio
+import sys
+
+import pytest
 
 from pipeline import stages, status
 from tests.test_bugs import BUG_CARD, DIAG, SHOWS_BUG, agents, bug_project, bug_run
@@ -145,3 +148,25 @@ def test_access_must_be_strict_or_open(tmp_path):
     (tmp_path / "factory.yaml").write_text(base + "sandbox: {access: all}\n")
     with pytest.raises(config.ConfigError, match="sandbox.access"):
         config.load(tmp_path / "factory.yaml")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the macOS secrets-only profile")
+def test_full_access_command_reads_anything_but_secret_files(tmp_path):
+    import subprocess
+    from pipeline import sandbox
+    (tmp_path / "notes.txt").write_text("plain")
+    (tmp_path / "api-keys.txt").write_text("sk-123")
+    def run(cmd):
+        return subprocess.run(sandbox.secrets_only(cmd), shell=True, capture_output=True, text=True)
+    assert run(f"cat {tmp_path}/notes.txt").stdout == "plain"
+    leaked = run(f"cd {tmp_path} && cat a*-keys.txt")  # a glob the text check cannot see
+    assert "sk-123" not in leaked.stdout and leaked.returncode != 0
+    assert run(f"echo hi > {tmp_path}/out.txt").returncode == 0  # writes anywhere you can
+
+
+def test_full_is_an_access_level(tmp_path):
+    from pipeline import config
+    (tmp_path / "factory.yaml").write_text("project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\n"
+                                           "sandbox: {access: full}\n")
+    cfg = config.load(tmp_path / "factory.yaml")
+    assert cfg.access == "full" and any("access is full" in w for w in cfg.warnings)

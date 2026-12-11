@@ -167,7 +167,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
     async def hook(data, tool_use_id, context):
         reason = guard.check(data["tool_name"], data["tool_input"], cwd=cwd,
                              write_roots=write_roots, bash_allow=bash_allow, read_roots=read_roots,
-                             any_command=cfg.access == "open")
+                             any_command=cfg.access in ("open", "full"))
         with audit.open("a") as f:
             f.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "agent": agent,
                                 "tool": data["tool_name"],
@@ -176,6 +176,10 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         if reason:
             return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                            "permissionDecisionReason": reason}}
+        if cfg.access == "full" and data["tool_name"] == "Bash":  # no Claude Code sandbox: the secrets-only one
+            cmd = sandbox.secrets_only(data["tool_input"]["command"], cfg.docker)
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                           "updatedInput": data["tool_input"] | {"command": cmd}}}
         return {}
 
     model = cfg.model_for(agent, stack)
@@ -188,7 +192,7 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
         plugins=[{"type": "local", "path": str(p)} for p in plugins],
         # No add_dirs: the sandbox makes every added folder writable for commands. Read tools reach any path anyway.
         # Commands run in the OS sandbox: write only in cwd and temp, no secret files, only the allowed hosts.
-        sandbox={"enabled": True, "allowUnsandboxedCommands": False,
+        sandbox={"enabled": False} if cfg.access == "full" else {"enabled": True, "allowUnsandboxedCommands": False,
                  "network": {"allowedDomains": cfg.allowed_domains, "allowLocalBinding": True,  # test servers
                              **({"allowUnixSockets": [s]} if cfg.docker and (s := sandbox.docker_socket()) else {})}},
         settings=json.dumps({"permissions": {"deny": [f"Read({g})" for g in guard.SECRET_GLOBS],

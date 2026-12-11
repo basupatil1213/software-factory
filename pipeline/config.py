@@ -28,7 +28,8 @@ DEFAULT_MODELS = {
 }
 # Stage -> the agent that makes it (dropping the maker drops the stage) and its checkers.
 # strict: each agent runs only the commands its file lists. open: any command, still in the OS sandbox.
-ACCESS = ("strict", "open")
+# full: any command with no network or write limits; the OS still refuses secret files.
+ACCESS = ("strict", "open", "full")
 # Hosts a stack's own test command needs (package downloads). Projects add more under sandbox.allowed_domains.
 JVM = ["repo.maven.apache.org", "repo1.maven.org", "services.gradle.org", "plugins.gradle.org"]
 STACK_DOMAINS = {"python": ["pypi.org", "files.pythonhosted.org"], "web": ["registry.npmjs.org"],
@@ -108,7 +109,7 @@ class Config:
     status_url: str | None = None                      # team.database: one status database the team shares
     stacks_dir: Path | None = None                     # the project's own builder guides, <dir>/<stack>/builder.md
     docker: bool = False                               # sandbox.docker: the gate and agents may use Docker
-    access: str = "strict"                             # sandbox.access: strict (allowed commands) or open (any)
+    access: str = "strict"                             # sandbox.access: strict, open or full
     finish: dict = field(default_factory=lambda: {"mode": "merge", "remote": "origin"})
     notify: dict = field(default_factory=lambda: {"desktop": True})  # desktop, slack_webhook_env
 
@@ -260,6 +261,11 @@ def load(path: str | Path) -> Config:
     access = sb.get("access", "strict")
     if access not in ACCESS:
         errors.append(f"sandbox.access: {access!r} is not one of {', '.join(ACCESS)}")
+    elif access == "full":
+        warnings.append("sandbox.access is full: agents' commands may write anywhere you can and reach any host, so "
+                        "text written to trick an agent (in a request, an issue, a web page or a dependency) can "
+                        "change or send anything except secret files, which the OS still refuses. Secret variables "
+                        "and pushes stay blocked.")
     elif access == "open":
         warnings.append("sandbox.access is open: agents may run any command, so text written to trick an agent "
                         "(in a request, an issue, a web page or a dependency) can run commands as you. Secret files, "

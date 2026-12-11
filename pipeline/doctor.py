@@ -105,7 +105,14 @@ def project(r: Report, path: str) -> None:
             r.err("finish pr: gh not found", "install the GitHub CLI and run gh auth login")
         elif (t := _run("gh", "auth", "token", *(["--user", acc] if acc else []))) is None or t.returncode:
             r.err(f"finish pr: gh is not logged in{' as ' + acc if acc else ''}", "run gh auth login")
-    if cfg.access == "open":
+    if cfg.access == "full":
+        try:
+            sandbox.secrets_only("true")
+            r.ok("sandbox.access full: agents run any command anywhere; secret files, secret variables and pushes "
+                 "stay blocked")
+        except RuntimeError as e:
+            r.err(str(e))
+    elif cfg.access == "open":
         r.ok("sandbox.access open: agents run any command; secret files, secret variables and pushes stay blocked")
     else:
         r.ok("sandbox.access strict: agents run only their listed commands "

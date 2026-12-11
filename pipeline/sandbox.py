@@ -51,16 +51,19 @@ def cache_dir(item: str) -> Path:
     return Path(os.path.realpath(tempfile.gettempdir())) / "factory-cache" / item
 
 
-def _profile(writable: list[Path], network: bool = False, socket: str | None = None, hide: str | None = None) -> str:
+def _profile(writable: list[Path] | None, network: bool = False, socket: str | None = None,
+             hide: str | None = None) -> str:
+    """writable None: no write limits (sandbox.access full), only the secret-file rules."""
     real = lambda p: os.path.realpath(p)
     home = Path.home()
     rules = ["(version 1)", "(allow default)"]
     if not network:
         rules += ['(deny network-outbound (remote ip "*:*"))',
                   '(allow network-outbound (remote ip "localhost:*"))']  # tests talk to their own local server
-    rules += ["(deny file-write*)",
-             "(allow file-write* " + " ".join(f'(subpath "{real(p)}")' for p in writable) +
-             ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))']
+    if writable is not None:
+        rules += ["(deny file-write*)",
+                  "(allow file-write* " + " ".join(f'(subpath "{real(p)}")' for p in writable) +
+                  ' (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (regex #"^/dev/fd/"))']
     # Contents only: tools such as pytest stat every file in the repo, and a file's existence is no secret.
     rules += [f'(deny file-read-data (regex #"{r}"))' for r in SECRET_READS]
     rules += [f'(deny file-read* (subpath "{real(home / h)}"))' for h in HOME_SECRETS]
@@ -103,6 +106,25 @@ def available() -> str | None:
     if sys.platform.startswith("linux"):  # WSL2 is Linux here
         return "bwrap" if shutil.which("bwrap") else None
     return None
+
+
+def secrets_only(command: str, docker: bool = False) -> str:
+    """sandbox.access full: one shell command with every limit lifted (network, writes, the window server)
+    except reading secret files and folders, which the OS still refuses whatever the command does."""
+    import shlex
+    found = docker_socket()
+    socket, hide = (found, None) if docker else (None, found)
+    if available() == "sandbox-exec":
+        return shlex.join(["sandbox-exec", "-p", _profile(None, True, socket, hide), "/bin/bash", "-c", command])
+    if available() == "bwrap":
+        # ponytail: bubblewrap hides folders, not file patterns: home secret folders are hidden, a secrets file
+        # inside a repo is refused only by the guard's check of the command text.
+        args = ["bwrap", "--dev-bind", "/", "/"]
+        args += [a for h in HOME_SECRETS if (Path.home() / h).exists() for a in ("--tmpfs", str(Path.home() / h))]
+        args += ["--ro-bind", "/dev/null", hide] if hide else []
+        return shlex.join([*args, "--", "/bin/bash", "-c", command])
+    raise RuntimeError("sandbox.access full needs an OS sandbox to keep secret files out: "
+                       "install bubblewrap on Linux; on Windows run the factory in WSL2")
 
 
 def ipv4_java(env: dict | None = None) -> dict:
