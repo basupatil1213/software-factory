@@ -27,6 +27,8 @@ DEFAULT_MODELS = {
     | {"app-knowledge": "claude-haiku-5-5", "intake": "claude-haiku-5-5"},
 }
 # Stage -> the agent that makes it (dropping the maker drops the stage) and its checkers.
+# strict: each agent runs only the commands its file lists. open: any command, still in the OS sandbox.
+ACCESS = ("strict", "open")
 # Hosts a stack's own test command needs (package downloads). Projects add more under sandbox.allowed_domains.
 JVM = ["repo.maven.apache.org", "repo1.maven.org", "services.gradle.org", "plugins.gradle.org"]
 STACK_DOMAINS = {"python": ["pypi.org", "files.pythonhosted.org"], "web": ["registry.npmjs.org"],
@@ -106,6 +108,7 @@ class Config:
     status_url: str | None = None                      # team.database: one status database the team shares
     stacks_dir: Path | None = None                     # the project's own builder guides, <dir>/<stack>/builder.md
     docker: bool = False                               # sandbox.docker: the gate and agents may use Docker
+    access: str = "strict"                             # sandbox.access: strict (allowed commands) or open (any)
     finish: dict = field(default_factory=lambda: {"mode": "merge", "remote": "origin"})
     notify: dict = field(default_factory=lambda: {"desktop": True})  # desktop, slack_webhook_env
 
@@ -254,6 +257,13 @@ def load(path: str | Path) -> Config:
     sb = raw.get("sandbox") or {}
     domains += [d for d in sb.get("allowed_domains", []) if d not in domains]
     docker = bool(sb.get("docker", False))
+    access = sb.get("access", "strict")
+    if access not in ACCESS:
+        errors.append(f"sandbox.access: {access!r} is not one of {', '.join(ACCESS)}")
+    elif access == "open":
+        warnings.append("sandbox.access is open: agents may run any command, so text written to trick an agent "
+                        "(in a request, an issue, a web page or a dependency) can run commands as you. Secret files, "
+                        "secret variables and pushes stay blocked.")
     if docker:
         warnings.append("sandbox.docker is on: code the agents write can use Docker, and through it this whole "
                         "machine. Use it only where that is acceptable.")
@@ -287,7 +297,7 @@ def load(path: str | Path) -> Config:
                   int(raw.get("wip_limit", 3)), path.parent.resolve(), per_run, knowledge_url, front_door,
                   skill_changes, skills_dir, domains, warnings, qa,
                   (raw.get("qa") or {}).get("browser", "@playwright/mcp@0.0.86"), knowledge_store, knowledge_path,
-                  (raw.get("team") or {}).get("database"), stacks_dir, docker, finish,
+                  (raw.get("team") or {}).get("database"), stacks_dir, docker, access, finish,
                   {"desktop": True} | (raw.get("notify") or {}))
 
 

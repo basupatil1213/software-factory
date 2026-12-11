@@ -105,6 +105,11 @@ def project(r: Report, path: str) -> None:
             r.err("finish pr: gh not found", "install the GitHub CLI and run gh auth login")
         elif (t := _run("gh", "auth", "token", *(["--user", acc] if acc else []))) is None or t.returncode:
             r.err(f"finish pr: gh is not logged in{' as ' + acc if acc else ''}", "run gh auth login")
+    if cfg.access == "open":
+        r.ok("sandbox.access open: agents run any command; secret files, secret variables and pushes stay blocked")
+    else:
+        r.ok("sandbox.access strict: agents run only their listed commands "
+             "(set sandbox.access: open to let them run any, see docs/configuration.md#sandbox)")
     if cfg.docker:
         if not sandbox.docker_socket():
             r.err("sandbox.docker: no Docker daemon found", "start Docker")

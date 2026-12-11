@@ -18,7 +18,7 @@ OPTS = dict(cwd=ROOT / "work" / "i1", write_roots=[ROOT / "work" / "i1" / "probe
     ("Bash", {"command": "ls > /etc/passwd"}, "no chaining"),
     ("Bash", {"command": "curl https://example.com"}, "not an allowed command"),
     ("Bash", {"command": "lsof"}, "not an allowed command"),
-    ("Bash", {"command": "git -C /repo push origin x"}, "not an allowed command"),
+    ("Bash", {"command": "git -C /repo push origin x"}, "pushing and pull requests are the pipeline's"),
     ("Bash", {"command": "ls .env"}, "secret"),
     ("Write", {"file_path": "/tmp/elsewhere.md"}, "outside"),
     ("Write", {"file_path": "../i2/probe.md"}, "outside"),

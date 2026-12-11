@@ -119,3 +119,29 @@ def test_the_team_view_hides_a_security_items_question(tmp_path):
     item = asyncio.run(stages.Pipeline(cfg, sec_run(brief=BRIEF.replace("confirmed", "contain"))).submit("x"))
     text = status.team_text(cfg.project)
     assert item in text and "waiting on its owner" in text and "Contain" not in text
+
+
+def test_open_access_allows_any_command_but_not_secrets_or_pushes(tmp_path):
+    from pipeline.hooks import guard
+
+    def check(cmd, open_):
+        return guard.check("Bash", {"command": cmd}, cwd=tmp_path, write_roots=[tmp_path],
+                           bash_allow=["git status"], any_command=open_)
+    assert check("scripts/generate-baseline.sh && mvn -q test -Dtest=FooTest | tail", True) is None
+    assert check("scripts/generate-baseline.sh", False).startswith("blocked: not an allowed command")
+    for bad in ("cat .env", "git push origin main", "git -C repo push", "ls && gh pr create", "rm -rf /"):
+        assert check(bad, True), bad
+
+
+def test_access_must_be_strict_or_open(tmp_path):
+    import pytest
+    from pipeline import config
+    base = "project: t\nrepos:\n  - {name: a, path: ., stack: python, test: 'true'}\n"
+    (tmp_path / "factory.yaml").write_text(base)
+    assert config.load(tmp_path / "factory.yaml").access == "strict"
+    (tmp_path / "factory.yaml").write_text(base + "sandbox: {access: open}\n")
+    cfg = config.load(tmp_path / "factory.yaml")
+    assert cfg.access == "open" and any("access is open" in w for w in cfg.warnings)
+    (tmp_path / "factory.yaml").write_text(base + "sandbox: {access: all}\n")
+    with pytest.raises(config.ConfigError, match="sandbox.access"):
+        config.load(tmp_path / "factory.yaml")

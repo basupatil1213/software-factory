@@ -166,7 +166,8 @@ async def run_agent(cfg: Config, item: str, agent: str, prompt: str, *, worktree
 
     async def hook(data, tool_use_id, context):
         reason = guard.check(data["tool_name"], data["tool_input"], cwd=cwd,
-                             write_roots=write_roots, bash_allow=bash_allow, read_roots=read_roots)
+                             write_roots=write_roots, bash_allow=bash_allow, read_roots=read_roots,
+                             any_command=cfg.access == "open")
         with audit.open("a") as f:
             f.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "agent": agent,
                                 "tool": data["tool_name"],

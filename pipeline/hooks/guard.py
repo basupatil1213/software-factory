@@ -35,6 +35,8 @@ SECRET_GLOBS = (["//**/.env", "//**/.env.local", "//**/.env.*.local", "//**/.env
                 + [f"//**/*{w}" for w in _WORDS]
                 + [f"//**/*{w}*.{ext}" for w in ("credential", "secret", "api-key", "api_key", "API-KEY", "API_KEY")
                    for ext in DATA_EXT])
+# Pushing, pull requests and merges are the pipeline's, after its gate: never an agent's, whatever its access.
+PIPELINE_ONLY = re.compile(r"(^|[\s;&|(`])(git\b[^;&|]*\spush\b|gh\s)")
 GIT_DIR = re.compile(r"^git\s+-C\s+\S+\s+")
 SHELL_META = re.compile(r"[;&|`<>\n]|\$\(")
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
@@ -50,7 +52,7 @@ def _secret(text: str) -> bool:
 
 
 def check(tool: str, args: dict, *, cwd: Path, write_roots: list[Path], bash_allow: list[str],
-          read_roots: list[Path] | None = None) -> str | None:
+          read_roots: list[Path] | None = None, any_command: bool = False) -> str | None:
     """Return a reason to deny, or None to let the call through."""
     if tool == "Bash":
         cmd = args.get("command", "").strip()
@@ -59,6 +61,10 @@ def check(tool: str, args: dict, *, cwd: Path, write_roots: list[Path], bash_all
                 return f"blocked: {name}"
         if _secret(cmd):
             return "blocked: secret files"
+        if PIPELINE_ONLY.search(cmd):
+            return "blocked: pushing and pull requests are the pipeline's, after its gate"
+        if any_command:  # sandbox.access open: the OS sandbox still keeps secret files and writes outside in check
+            return None
         if SHELL_META.search(cmd):
             return "blocked: one plain command per call, no chaining or redirects"
         if GLOB_CHARS.search(cmd):

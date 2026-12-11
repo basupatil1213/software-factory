@@ -190,6 +190,17 @@ Hosts agents' commands may reach, on top of each stack's package hosts (PyPI for
 
 ```yaml
 sandbox:
+  access: open      # strict (default) or open
+```
+
+How far agents' commands may go. **strict**: each agent runs only the commands its file lists (git, `ls`, the test command, the repo's `commands`), one plain command per call. **open**: any command, with pipes and scripts, so an agent can run a repo's generators, single tests or its own checks without you listing them.
+
+What open keeps in place: commands still run in the OS sandbox, which writes only in the item's working copy and temp folders, cannot read secret files (`.env`, keys, `~/.ssh`, `~/.aws`, `gh` logins) and reaches only the allowed hosts. Secret-looking environment variables stay empty. `git push` and `gh` stay blocked: pushing and pull requests are the pipeline's, after its gate.
+
+What open risks: agents read text you don't control (the request, issues, web pages, dependency code, test output). Text written to trick an agent can make it run commands as you inside those limits, such as deleting files in the working copy or sending the code it can read to an allowed host. Use open where the people who file requests are your team.
+
+```yaml
+sandbox:
   docker: true
 ```
 
