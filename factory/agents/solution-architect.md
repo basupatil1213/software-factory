@@ -1,5 +1,5 @@
 ---
-skills: [architecture-decision-records]
+skills: [architecture-decision-records, api-designer, database-optimizer]
 web: true
 knowledge: read
 max_turns: 40

@@ -1,5 +1,5 @@
 ---
-skills: [tdd, incremental-implementation, code-simplification, ponytail]
+skills: [tdd, incremental-implementation, code-simplification, ponytail, verification-before-completion, react-expert, typescript-pro, animation-performance, gsap-core, gsap-timeline]
 writes: ["{worktree}"]
 bash: [git status, git diff, git ls-files, ls, npm ci --ignore-scripts, npm install --ignore-scripts]
 max_turns: 60

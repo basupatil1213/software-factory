@@ -1,5 +1,5 @@
 ---
-skills: [tdd, test-master]
+skills: [tdd, test-master, playwright-expert]
 writes: ["{worktree}/tests"]
 bash: [git status, git diff, git ls-files, ls]
 max_turns: 30

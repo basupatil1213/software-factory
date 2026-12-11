@@ -1,4 +1,5 @@
 ---
+skills: [product-vision, value-proposition]
 knowledge: read
 max_turns: 15
 ---

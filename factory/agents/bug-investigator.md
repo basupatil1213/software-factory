@@ -1,5 +1,5 @@
 ---
-skills: [find-bugs, tdd]
+skills: [find-bugs, tdd, systematic-debugging]
 knowledge: read
 writes: ["{work}/failing-test"]
 bash: [git log, git show, git blame, git diff, ls]

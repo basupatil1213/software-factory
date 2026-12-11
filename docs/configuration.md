@@ -46,7 +46,7 @@ At least one. Each repo:
 |---|---|---|
 | `name` | yes | Short name; the Tech Lead's plan uses it |
 | `path` | yes | The git checkout. With `finish: merge`, merges land here, so keep it on its base branch with no uncommitted changes |
-| `stack` | yes | Any name. `python`, `web`, `ios`, `android`, `infrastructure` and `ai-evals` have their own builder guides; any other stack (`java`, `go`, `rust`, ...) gets the general builder, which learns the stack from the repo |
+| `stack` | yes | Any name. `python`, `java`, `web`, `ios`, `android`, `infrastructure` and `ai-evals` have their own builder guides; any other stack (`go`, `rust`, ...) gets the general builder, which learns the stack from the repo |
 | `test` | yes | The command that must pass. It runs in the OS sandbox with no network |
 | `run` | for app QA | Starts the app, for QA on the running app |
 | `commands` | no | Other commands the Builder may run in this repo, such as a generator for a checked-in file: `[scripts/generate-baseline.sh]`. Each is a command prefix, run in the sandbox. Builders otherwise run only git, `ls` and the test command |
@@ -235,7 +235,7 @@ A security item is never pushed, whatever the mode: pushing would show anyone wh
 
 ## skills
 
-Each agent gets a few skills: short guides that teach method, such as test-first or a review checklist. The factory ships 19 from well-used open-source collections ([SOURCES.md](../factory/plugin/SOURCES.md) lists each source and licence). An agent sees only the skills its file lists, never your own installed ones.
+Each agent gets a few skills: short guides that teach method, such as test-first or a review checklist. The factory ships 44 from well-used open-source collections ([SOURCES.md](../factory/plugin/SOURCES.md) lists each source and licence). An agent sees only the skills its file lists, never your own installed ones.
 
 ```yaml
 skills:

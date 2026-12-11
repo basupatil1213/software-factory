@@ -1,5 +1,5 @@
 ---
-skills: [incremental-implementation, ponytail]
+skills: [incremental-implementation, ponytail, verification-before-completion]
 writes: ["{worktree}"]
 bash: [git status, git diff, git ls-files, ls]
 max_turns: 50

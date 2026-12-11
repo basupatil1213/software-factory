@@ -1,5 +1,5 @@
 ---
-skills: [tdd, incremental-implementation, code-simplification, ponytail]
+skills: [tdd, incremental-implementation, code-simplification, ponytail, verification-before-completion, swiftui-pro, swift-expert]
 writes: ["{worktree}"]
 bash: [git status, git diff, git ls-files, ls, xcrun simctl list]
 max_turns: 60

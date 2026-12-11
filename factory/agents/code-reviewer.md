@@ -1,5 +1,5 @@
 ---
-skills: [code-review-and-quality, find-bugs]
+skills: [code-review-and-quality, find-bugs, ponytail-review]
 knowledge: read
 max_turns: 20
 ---

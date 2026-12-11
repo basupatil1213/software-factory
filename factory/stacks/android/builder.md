@@ -1,5 +1,5 @@
 ---
-skills: [tdd, incremental-implementation, code-simplification, ponytail]
+skills: [tdd, incremental-implementation, code-simplification, ponytail, verification-before-completion, jetpack-compose-performance, testing-setup]
 writes: ["{worktree}"]
 bash: [git status, git diff, git ls-files, ls]
 max_turns: 60

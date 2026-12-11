@@ -1,5 +1,5 @@
 ---
-skills: [research-sources]
+skills: [research-sources, competitor-analysis, user-personas]
 web: true
 knowledge: read
 max_turns: 40

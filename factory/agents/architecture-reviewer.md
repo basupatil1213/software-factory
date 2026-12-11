@@ -1,4 +1,5 @@
 ---
+skills: [architecture-designer, codebase-design]
 knowledge: read
 max_turns: 25
 ---

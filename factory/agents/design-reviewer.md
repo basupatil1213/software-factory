@@ -1,4 +1,5 @@
 ---
+skills: [review-animations, accessibility]
 knowledge: read
 max_turns: 25
 ---
