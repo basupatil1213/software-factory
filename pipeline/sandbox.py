@@ -105,13 +105,21 @@ def available() -> str | None:
     return None
 
 
+def ipv4_java(env: dict | None = None) -> dict:
+    """Java's dual-stack sockets reach 127.0.0.1 as ::ffff:127.0.0.1, which macOS's sandbox rule for localhost
+    does not match: a test's own local server is refused ("Operation not permitted") whenever IPv6 is up, such
+    as on a VPN. IPv4 sockets match it. Added to any JAVA_TOOL_OPTIONS already set."""
+    opts = (os.environ if env is None else env).get("JAVA_TOOL_OPTIONS", "")
+    return {"JAVA_TOOL_OPTIONS": f"{opts} -Djava.net.preferIPv4Stack=true".strip()}
+
+
 def _sandboxed(cmd: list[str], cwd: Path, cache: Path, network: bool, docker: bool = False) -> tuple[list[str], dict]:
     kind = available()
     if not kind:
         raise RuntimeError("no OS sandbox: install bubblewrap on Linux; on Windows run the factory in WSL2")
     cache.mkdir(parents=True, exist_ok=True)
     env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
-    env |= cache_env(cache) | {"TMPDIR": tempfile.gettempdir()}
+    env |= cache_env(cache) | {"TMPDIR": tempfile.gettempdir()} | ipv4_java()
     found = docker_socket()
     socket, hide = (found, None) if docker else (None, found)
     if docker and not socket:

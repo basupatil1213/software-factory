@@ -166,5 +166,6 @@ def test_agent_commands_never_go_to_the_background():
 
 def test_agents_java_runs_headless_and_keeps_your_options():
     from pipeline import runner
-    assert runner.headless_java({})["JAVA_TOOL_OPTIONS"] == "-Djava.awt.headless=true"
-    assert runner.headless_java({"JAVA_TOOL_OPTIONS": "-Xmx2g"})["JAVA_TOOL_OPTIONS"] == "-Xmx2g -Djava.awt.headless=true"
+    ip4, gui = "-Djava.net.preferIPv4Stack=true", "-Djava.awt.headless=true"
+    assert runner.headless_java({})["JAVA_TOOL_OPTIONS"] == f"{ip4} {gui}"
+    assert runner.headless_java({"JAVA_TOOL_OPTIONS": "-Xmx2g"})["JAVA_TOOL_OPTIONS"] == f"-Xmx2g {ip4} {gui}"

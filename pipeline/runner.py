@@ -48,8 +48,8 @@ SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSW|KEY|CREDENTIAL|AUTH|DATABASE_URL|_
 def headless_java(env: dict | None = None) -> dict:
     """Java that touches images or fonts starts the macOS window server, which an agent's sandboxed shell
     cannot reach: the test waits for ever. Agents never need a window, so their Java runs headless."""
-    opts = (os.environ if env is None else env).get("JAVA_TOOL_OPTIONS", "")
-    return {"JAVA_TOOL_OPTIONS": f"{opts} -Djava.awt.headless=true".strip()}
+    opts = sandbox.ipv4_java(env)["JAVA_TOOL_OPTIONS"]  # their commands run sandboxed too
+    return {"JAVA_TOOL_OPTIONS": f"{opts} -Djava.awt.headless=true"}
 
 
 def hidden_env(env: dict | None = None) -> dict:

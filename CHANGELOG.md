@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Java tests refused their own local server on macOS:** Java's dual-stack sockets reach 127.0.0.1 as an IPv6 address the sandbox's localhost rule does not match, so whenever IPv6 was up (a VPN, for one) every local HTTP test failed with "Operation not permitted". Java in the gate and in agents' commands now uses IPv4 (`-Djava.net.preferIPv4Stack=true`).
 - **QA reads the committed change:** the pipeline commits the Builder's work before QA, so `git diff` showed QA nothing and it reported every fix missing. QA now gets the change as a patch file.
 - **`sandbox.access: open`:** agents may run any command (pipes, scripts, single tests), still inside the OS sandbox. Secret files, secret variables, `git push` and `gh` stay blocked. `factory doctor` shows the level in use. Default stays `strict`.
 - **Java tests hung in agents' shells:** Java that draws images or fonts waited for ever for the macOS window server. Agents' Java now runs headless (`-Djava.awt.headless=true`, added to any `JAVA_TOOL_OPTIONS` you set).
