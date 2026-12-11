@@ -704,3 +704,16 @@ def test_qa_is_given_the_committed_change(tmp_path):
     from pathlib import Path
     patch = Path(seen["prompt"].rsplit("The change: ", 1)[1].strip())
     assert "+y = 2" in patch.read_text()  # the builder's committed edit, which `git diff` no longer shows
+
+
+def test_builder_and_qa_leave_the_whole_suite_to_the_gate(tmp_path):
+    cfg, repo = project(tmp_path)
+    prompts = {}
+    base = scripted()
+
+    async def run(cfg_, item, agent, prompt, **kw):
+        prompts[agent] = prompt
+        return await base(cfg_, item, agent, prompt, **kw)
+
+    asyncio.run(stages.Pipeline(cfg, run).submit("add a health endpoint"))
+    assert stages.ONLY_YOUR_TESTS in prompts["builder"] and stages.ONLY_YOUR_TESTS in prompts["qa"]

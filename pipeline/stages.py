@@ -665,7 +665,7 @@ class Pipeline:
         part = "" if one else f"You build only the {repo['name']} repo's part of the plan.\n"
         self._stage(item, "Build")
         extra = repo.get("commands", [])  # the repo's own tools, such as a generator for a checked-in file
-        await self.step(item, "builder", f"{part}{docs}\nTest command: {test}\n" +
+        await self.step(item, "builder", f"{part}{docs}\nTest command: {test}\n{ONLY_YOUR_TESTS}\n" +
                         (f"Other commands you may run: {', '.join(extra)}\n" if extra else "") +
                         (f"\nFix these findings, nothing else (leave anything under Follow-ups):\n{findings}"
                          if findings else "Build the plan."),
@@ -676,6 +676,7 @@ class Pipeline:
         built = work / f"built{r}.patch"  # committed, so `git diff` in the worktree shows none of it
         built.write_text(git(path, *wgit, "diff", f"{b.get('since', b['base'])}...HEAD"))
         qa = await self.step(item, "qa", f"{part}{req_docs}\nStage: {cfg.qa_stages[0]}\nTest command: {test}\n"
+                             f"{ONLY_YOUR_TESTS}\n"
                              f"The change is committed in your worktree, so `git diff` is empty. The change: {built}",
                              "code-reviewer", r, worktree=wt, bash_extra=[test])
         self._commit(path, wgit, f"{item}: QA tests (round {rounds})", _agent_files(work, wt))
@@ -849,6 +850,11 @@ def _answers(url: str, wait: float = 30) -> bool:
             time.sleep(0.5)
     return False
 
+
+# A suite can take many minutes, and the gate runs all of it after review anyway.
+ONLY_YOUR_TESTS = ("The gate runs the whole test command after review, so do not run all of it yourself. Run only the "
+                   "tests your change touches, by adding arguments to the test command (one test file, class or "
+                   "module), as often as you need.")
 
 def _slice(st: dict, worktree: Path) -> dict:
     """State saved before slices had one repo at the top level; read it as a slice of one."""
